@@ -44,6 +44,10 @@
 #include "DCCWaveform.h" // for MAX_PACKET_SIZE
 #include "soc/gpio_sig_map.h"
 
+// mcpwm stuff
+#include "soc/mcpwm_struct.h"
+#include "driver/mcpwm.h"
+
 // check for right type of ESP32
 #include "soc/soc_caps.h"
 #ifndef SOC_RMT_MEM_WORDS_PER_CHANNEL
@@ -90,18 +94,110 @@ void setEOT(rmt_item32_t* item) {
   item->val = 0;
 }
 
+// Special for debug
+static void IRAM_ATTR __digitalWrite(uint8_t pin, uint8_t val) {
+  if(val) {
+    if(pin < 32) 
+    {
+      GPIO.out_w1ts = ((uint32_t)1 << pin);
+     } 
+    else if(pin < 34) {
+      GPIO.out1_w1ts.val = ((uint32_t)1 << (pin - 32));
+     }
+  } 
+  else
+  {
+    if(pin < 32) 
+    {
+      GPIO.out_w1tc = ((uint32_t)1 << pin);
+    } 
+    else if(pin < 34) 
+    {
+      GPIO.out1_w1tc.val = ((uint32_t)1 << (pin - 32));
+    }
+  }
+}
+
 // This is an array that contains the this pointers
 // to all uses channel objects. This is used to determine
 // which of the channels was triggering the ISR as there
 // is only ONE common ISR routine for all channels.
 RMTChannel *channelHandle[8] = { 0 };
 
+static volatile uint8_t cutoutCounter = 0;
+
 void IRAM_ATTR interrupt(rmt_channel_t channel, void *t) {
   RMTChannel *tt = channelHandle[channel];
   if (tt) tt->RMTinterrupt();
-  if (channel == 0)
+  if (channel == 0) {
     DCCTimer::updateMinimumFreeMemoryISR(0);
+    MCPWM0.operators[0].gen_stmp_cfg.gen_a_upmethod = 4; // bit 4 means "on sync"
+    cutoutCounter = 0;
+    // not needed here, we keep it enabled all the time
+    //MCPWM0.int_ena.timer0_tez_int_ena = 1;              // Enable interrupt on TEZ
+    __digitalWrite(13 /*BRKA*/, 0);
+    mcpwm_set_duty_in_us(MCPWM_UNIT_0, MCPWM_TIMER_0, MCPWM_GEN_A, 464);
+    mcpwm_sync_config_t sync_conf = {
+      .sync_sig = MCPWM_SELECT_GPIO_SYNC0,
+      .timer_val = 939, // in promille of all values
+      .count_direction = MCPWM_TIMER_DIRECTION_UP,
+    };
+    mcpwm_sync_configure(MCPWM_UNIT_0, MCPWM_TIMER_0, &sync_conf);
+  }
 }
+
+
+static void IRAM_ATTR mvpwmIsrHandler(void* arg) {
+  if (MCPWM0.int_st.timer0_tez_int_st) {
+    MCPWM0.int_clr.timer0_tez_int_clr = 1;
+    if (cutoutCounter == 1) {
+      __digitalWrite(13 /*BRKA*/, 1);
+      // this does not work as the enable does not go into effect immidiately
+      // MCPWM0.int_ena.timer0_tez_int_ena = 0;              // Disable interrupt on TEZ
+      //cutoutCounter = 0;
+    }
+    if (cutoutCounter == 2) {      
+      __digitalWrite(13 /*BRKA*/, 0);
+      cutoutCounter++;
+    } else if (cutoutCounter == 3) {      
+      __digitalWrite(13 /*BRKA*/, 1);
+      cutoutCounter++;
+    }
+    if (cutoutCounter < 2) {
+      MCPWM0.operators[0].gen_stmp_cfg.gen_a_upmethod = 1; // bit 1 means "TEZ = timer zero"
+      mcpwm_set_duty_in_us(MCPWM_UNIT_0, MCPWM_TIMER_0, MCPWM_GEN_A, 0);
+      mcpwm_sync_disable(MCPWM_UNIT_0, MCPWM_TIMER_0);
+      cutoutCounter++;
+    }
+  }
+}
+
+static void IRAM_ATTR mvpwmPulseOn() {
+
+  // for debug
+  //gpio_set_direction((gpio_num_t)13, GPIO_MODE_OUTPUT);
+  pinMode(13, OUTPUT);
+  digitalWrite(13, 1);
+
+  mcpwm_config_t pwm_config = {
+    .frequency = 2024,  // in Hz 1/0.000494  (30+464usec = 494 usec)
+    .cmpr_a = 93.9,     // duty cycle of PWMxA (float in %, 100%-6.1%)
+    .cmpr_b = 0,        // not used 
+    .duty_mode = MCPWM_DUTY_MODE_0,
+    .counter_mode = MCPWM_UP_COUNTER,
+  };
+  mcpwm_init(MCPWM_UNIT_0, MCPWM_TIMER_0, &pwm_config);
+  mcpwm_gpio_init(MCPWM_UNIT_0, MCPWM0A, 26 /*PWMA?*/);
+
+  mcpwm_sync_config_t sync_conf = {
+        .sync_sig = MCPWM_SELECT_GPIO_SYNC0,
+        .timer_val = 939,
+        .count_direction = MCPWM_TIMER_DIRECTION_UP,
+  };
+  mcpwm_sync_configure(MCPWM_UNIT_0, MCPWM_TIMER_0, &sync_conf);
+  mcpwm_gpio_init(MCPWM_UNIT_0, MCPWM_SYNC_0, 5 /*DIRA*/);
+}
+
 
 RMTChannel::RMTChannel(pinpair pins, bool isMain) {
   byte ch;
@@ -122,12 +218,12 @@ RMTChannel::RMTChannel(pinpair pins, bool isMain) {
 
   if (isMain) {
     ch = 0;
-    plen = PREAMBLE_BITS_MAIN;
+    plen = PREAMBLE_BITS_MAIN + 1; // put end bit of prev packet into preamble
     static_assert (DATA_LEN(MAX_PACKET_SIZE+1) + PREAMBLE_BITS_MAIN + 2 <= RMT_CHAN_PER_DCC_CHAN * SOC_RMT_MEM_WORDS_PER_CHANNEL,
 		  "Number of DCC packet bits greater than ESP32 RMT memory available");
   } else {
     ch = RMT_CHAN_PER_DCC_CHAN; // number == offset
-    plen = PREAMBLE_BITS_PROG;
+    plen = PREAMBLE_BITS_PROG + 1; // put end bit of prev packet into preamble
     static_assert (DATA_LEN(MAX_PACKET_SIZE+1) + PREAMBLE_BITS_PROG + 2 <= RMT_CHAN_PER_DCC_CHAN * SOC_RMT_MEM_WORDS_PER_CHANNEL,
 		   "Number of DCC packet bits greater than ESP32 RMT memory available");
   }
@@ -145,7 +241,7 @@ RMTChannel::RMTChannel(pinpair pins, bool isMain) {
   setEOT(preamble + plen + 1);     // EOT marker
 
   // idle
-  idleLen = 28;
+  idleLen = 27;
   idle = (rmt_item32_t*)malloc(idleLen*sizeof(rmt_item32_t));
   if (isMain) {
     for (byte n=0; n<8; n++)   // 0 to 7
@@ -158,8 +254,7 @@ RMTChannel::RMTChannel(pinpair pins, bool isMain) {
     for (byte n=0; n<26; n++)  // all zero
       setDCCBit0(idle + n);
   }
-  setDCCBit1(idle + 26);     // end bit
-  setEOT(idle + 27);         // EOT marker
+  setEOT(idle + 26);     // EOT marker, end bit in next preamble
 
   // data: max packet size today is 5 + checksum
   maxDataLen = DATA_LEN(MAX_PACKET_SIZE+1);  // plus checksum
@@ -194,6 +289,17 @@ RMTChannel::RMTChannel(pinpair pins, bool isMain) {
   //rmt_write_items(channel, preamble, preambleLen, false);
   RMTprefill();
   dataReady = false;
+  // test with mvpwm
+  mvpwmPulseOn();
+  ESP_ERROR_CHECK(mcpwm_isr_register(
+		    MCPWM_UNIT_0, mvpwmIsrHandler, NULL,
+		    ESP_INTR_FLAG_LOWMED|
+		    ESP_INTR_FLAG_SHARED,
+		    /*ESP_INTR_FLAG_IRAM,*/
+		    NULL)); //Set ISR Handler
+  MCPWM0.int_clr.timer0_tez_int_clr = 1;              // Clear the interrupt flag 
+  MCPWM0.int_ena.timer0_tez_int_ena = 1;              // Enable interrupt on TEZ
+
 }
 
 void RMTChannel::RMTprefill() {
@@ -233,8 +339,7 @@ int RMTChannel::RMTfillData(const byte buffer[], byte byteCount, byte repeatCoun
     }
     setDCCBit0(data + bitcounter++); // zero at end of each byte
   }
-  setDCCBit1(data + bitcounter-1);     // overwrite previous zero bit with one bit
-  setEOT(data + bitcounter++);         // EOT marker
+  setEOT(data + bitcounter-1);     // overwrite previous zero bit with EOT marker
   dataLen = bitcounter;
   noInterrupts();                      // keep dataReady and dataRepeat consistnet to each other
   dataReady = true;
