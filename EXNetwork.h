@@ -46,7 +46,7 @@ public:
   static IPAddress getMyIPAddress();
 private:
   static bool sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len);
-  static void processUdpPacket(byte *data, size_t length, const IPAddress &remoteIP, uint16_t localPort);
+  static void processOneUdpPacket();
   static IPAddress myipaddress;
 };
 

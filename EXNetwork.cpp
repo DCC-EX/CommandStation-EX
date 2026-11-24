@@ -211,24 +211,37 @@ EXNetworkClient EXNetwork::acceptWebInput() {
   return webServer.available();
 }
 
-void EXNetwork::processUdpPacket(byte *data, size_t length, const IPAddress &remoteIP, uint16_t localPort) {
-  if (remoteIP == myipaddress) return;
+
+
+// called once per loop to process one pending UDP input or output packet.
+void EXNetwork::processOneUdpPacket() {
+  EXNetworkUdpPacket *packet = EXNetworkUdp::getPendingPacket();
+  if (!packet) return;
+
+  if (!packet->incoming) {
+      udpTx.beginPacket(packet->remoteIP, packet->port) && udpTx.write(packet->data, packet->length) && udpTx.endPacket();
+     return;
+  }
+
+  // handle incoming packets from other devices only
+  if (packet->remoteIP == myipaddress) return;
+
   // Pass node traffic to NodeManager
-  if (localPort == NODE_PORT) {
-    NodeManager::parse(data);
+  if ( packet->port == NODE_PORT) {
+    NodeManager::parse(packet->data);
     return;
   }
  
   // detect UDP throttles that can't listen to the UDP broadcast and remember them for unicast responses
-  if (length >= 3 && data[0] == '<' && data[1] == '#' && data[2] == '>') {
-    rememberUdpDiscoveryClient(remoteIP);
+  if (packet->length >= 3 && packet->data[0] == '<' && packet->data[1] == '#' && packet->data[2] == '>') {
+    rememberUdpDiscoveryClient(packet->remoteIP);
   }
  
   // process command collecting results in a buffer
   StringBuffer response(UDP_RESPONSE_MAX);
-  DCCEXParser::parse(&response, data);
+  DCCEXParser::parse(&response, packet->data);
   if (response.getLength() > 0) {
-    sendUDP(remoteIP, IP_PORT,
+    sendUDP(packet->remoteIP, IP_PORT,
             (const byte *)response.getString(), response.getLength());
   }
 }
@@ -282,11 +295,8 @@ void EXNetwork::loop() {
       }
     }
   }
-
-  EXNetworkUdpPacket packet;
-  while (_SHIM_::receiveUDPPacket(packet)) {
-    processUdpPacket(packet.data, packet.length, packet.remoteIP, packet.localPort);
-  }
+  // process just one input or output udp packet per loop()
+  EXNetwork::processOneUdpPacket();
 
   WiThrottle::loop(outboundRing); // withrottle may need to broadcast changes 
 
@@ -328,7 +338,6 @@ void EXNetwork::loop() {
   }
 }
 
-
 void EXNetwork::teardown() {
   // Stop all locos. This broadcasts speed 1 (estop) and sets all reminders to speed 1.
   DCC::setThrottle(0, 1, 1);
@@ -351,5 +360,6 @@ void EXNetwork::teardown() {
 }
 
 bool EXNetwork::sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len) {
-  return isUp() && udpTx.beginPacket(ip, port) && udpTx.write(data, len) && udpTx.endPacket();
+  if (isUp()) EXNetworkUdp::addPacket(false, ip, port, (uint8_t*)data, len);
+  return isUp();
 }
