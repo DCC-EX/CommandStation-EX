@@ -191,6 +191,7 @@ void EthernetInterface::loop()
         connected=false;
         return;
     default:
+        receiveUDPPacket();
         break;
     }   
 }
