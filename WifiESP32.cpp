@@ -126,6 +126,7 @@ void WifiESP::teardown() {
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
   wifiUp = false;
+  APmode = false;
 }
 
 
@@ -342,20 +343,22 @@ bool WifiESP::ConnectAP(const char * SSid, const char * password,  byte channel)
 
 void WifiESP::loop() {
   
-  auto wlStatus=WiFi.status();
+	if (wifiUp) {
+		auto wlStatus=WiFi.status();
 
-  if (!APmode && wlStatus != WL_CONNECTED) { // in STA mode but not connected any more
-    // kick it again THIS IS CRAZY BECAUSE THE DELAYS WILL CAUSE ISSUES
-    if (wlStatus <= 6) {
-      DIAG(F("Wifi aborted with error %s. Kicking Wifi!"), wlerror[wlStatus]);
-      esp_wifi_start();
-      esp_wifi_connect();
-      for (uint8_t tries=40; WiFi.status() != WL_CONNECTED && tries; tries--) {
-	      Serial.print('.');
-	      delay(500);
-      }
-  }
-}
+		if (!APmode && wlStatus != WL_CONNECTED) { // in STA mode but not connected any more
+			// kick it again THIS IS CRAZY BECAUSE THE DELAYS WILL CAUSE ISSUES
+			if (wlStatus <= 6) {
+				DIAG(F("Wifi aborted with error %s. Kicking Wifi!"), wlerror[wlStatus]);
+				esp_wifi_start();
+				esp_wifi_connect();
+				for (uint8_t tries=40; WiFi.status() != WL_CONNECTED && tries; tries--) {
+					Serial.print('.');
+					delay(500);
+				}
+			}
+		}
+	}
 
   // when loop() is running on core0 we must
   // feed the core0 wdt ourselves as yield()

@@ -51,11 +51,11 @@ public:
   static void udpNodeMulticast(const char *buffer);
   static EXNetworkClient acceptWebInput();
   static IPAddress getMyIPAddress();
+  static void restartEthernetServices();
   
 private:
   static bool sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len);
   static void processOneUdpPacket();
-  static void restartEthernetServices();
   static IPAddress myipaddress;
 };
 #else

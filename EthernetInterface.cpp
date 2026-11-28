@@ -39,6 +39,7 @@
 #include "DIAG.h"
 #include "DCCTimer.h"
 #include "EXmDNS.h"
+#include "EXNetwork.h"
 
 struct UdpListener {
   EthernetUDP udp;
@@ -178,11 +179,26 @@ bool EthernetInterface::setup()
   DIAG(F("CS:%d"), ETHERNET_CS_PIN);
   Ethernet.init(ETHERNET_CS_PIN);
   ethernetInitialized = true;
+  if (Ethernet.hardwareStatus() != EthernetNoHardware &&
+      Ethernet.linkStatus() == LinkOFF) {
+    DIAG(F("Ethernet: no link, waiting for cable"));
+    connected = false;
+    return true;
+  }
 #endif
 
 #ifdef IP_ADDRESS
   static IPAddress myIP(IP_ADDRESS);
   Ethernet.begin(mac,myIP);
+#else
+#if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
+  if (Ethernet.begin(mac, 3000) == 0) {
+    DIAG(F("Ethernet: no DHCP at boot, waiting for link"));
+    LCD(4, F("IP: No DHCP"));
+    connected = false;
+    ethernetInitialized = true;
+    return true;
+  }
 #else
   if (Ethernet.begin(mac)==0) {
 #ifdef ETHERNET_CS_PIN
@@ -193,6 +209,7 @@ bool EthernetInterface::setup()
     LCD(4,F("IP: No DHCP"));
     return false;
   }
+#endif
 #endif
 
 #if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
@@ -216,6 +233,13 @@ bool EthernetInterface::setup()
 
 void EthernetInterface::setupMDNS() {
   mdns.begin(getIPAddress(), EXNetworkPreferences::getHostName());
+}
+
+void EthernetInterface::restartMDNS() {
+  udpMdns.stop();
+  const int result = mdns.begin(getIPAddress(), EXNetworkPreferences::getHostName());
+  DIAG(F("Ethernet mDNS restart result %d on %s"),
+       result, getIPAddress().toString().c_str());
 }
 
 void EthernetInterface::addService(const char *name, const char *proto, uint16_t port) {
@@ -244,6 +268,14 @@ void EthernetInterface::teardown() {
   connected = false;
   if (ethernetInitialized) {
     mdns.end();
+#if defined(ETHERNET_CS_PIN)
+    SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+    W5100.writeMR(0x80);
+    SPI.endTransaction();
+    delay(10);
+    SPI.end();
+#endif
+    ethernetInitialized = false;
   }
 
 #if defined(ETHERNET_RST_PIN) && ETHERNET_RST_PIN >= 0
@@ -257,7 +289,34 @@ void EthernetInterface::teardown() {
 
 void EthernetInterface::loop()
 {
-    if (!connected) return;
+  if (!connected) {
+#ifdef ETHERNET_CS_PIN
+    if (Ethernet.linkStatus() == LinkON) {
+      byte mac[6];
+      DCCTimer::getSimulatedMacAddress(mac);
+#ifdef IP_ADDRESS
+      static IPAddress myIP(IP_ADDRESS);
+      Ethernet.begin(mac, myIP);
+      connected = true;
+#else
+      if (Ethernet.begin(mac) != 0) connected = true;
+#endif
+    }
+#endif
+#if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
+    Ethernet.schedule();
+    if (Ethernet.linkStatus() == LinkON && Ethernet.localIP() != IPAddress(0, 0, 0, 0)) {
+      ETH->MACFFR |= (1UL << 4);
+      connected = true;
+    }
+#endif
+      if (connected) {
+        LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
+        DIAG(F("Ethernet link restored, IP %s"), Ethernet.localIP().toString().c_str());
+        EXNetwork::restartEthernetServices();
+      }
+    return;
+  }
       
     static bool warnedAboutLink=false;
     if (Ethernet.linkStatus() == LinkOFF){
@@ -357,6 +416,11 @@ bool EthernetInterface::setup()
     linkStatus = Ethernet.linkStatus();
   }
   if (linkStatus == LinkOFF) {
+    if (!EXNetworkPreferences::getEnabled()) {
+      DIAG(F("Ethernet: no link and WiFi disabled; waiting for cable"));
+      connected = false;
+      return true;
+    }
     DIAG(F("Ethernet: no link, falling back to WiFi"));
     return false;
   }
@@ -458,16 +522,29 @@ void EthernetInterface::teardown() {
 
 void EthernetInterface::loop()
 {
-    static constexpr unsigned long LINK_DOWN_DEBOUNCE_MS = 500;
-    static bool warnedAboutDisconnected = false;
-    if (!connected) {
-        if (!warnedAboutDisconnected) {
-            DIAG(F("Ethernet link polling stopped: interface disconnected"));
-            warnedAboutDisconnected = true;
-        }
-        return;
+  if (!connected) {
+    if (Ethernet.linkStatus() == LinkON) {
+      byte mac[6];
+      DCCTimer::getSimulatedMacAddress(mac);
+#ifdef IP_ADDRESS
+      static IPAddress myIP(IP_ADDRESS);
+      Ethernet.begin(mac, myIP);
+      connected = true;
+#else
+      if (Ethernet.begin(mac) != 0) {
+        connected = true;
+      }
+#endif
+      if (connected) {
+        LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
+        ethernetLinkRestored = true;
+        DIAG(F("Ethernet link restored, IP %s"), Ethernet.localIP().toString().c_str());
+      }
     }
-    warnedAboutDisconnected = false;
+    return;
+  }
+
+    static constexpr unsigned long LINK_DOWN_DEBOUNCE_MS = 500;
 
     static bool warnedAboutLink = false;
     static bool confirmingLink = false;

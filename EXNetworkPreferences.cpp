@@ -244,24 +244,20 @@ void EXNetworkPreferences::dump(Print* stream) {
 
 
 //  Additiona line available with date and time add two lines in environment build_flags
-//    -DPIO_ENV_NAME=${PIOENV}
-//    !python -c "import subprocess; b=subprocess.check_output(['git','rev-parse','--abbrev-ref','HEAD']).decode().strip().replace('/','_'); print('-DGIT_BRANCH=' + b)"
-
-#define STR_HELPER(x) #x
-#define STR(x) STR_HELPER(x)
+// build_flags = ${env.build_flags}
+//     '-DPIO_ENV_NAME="${PIOENV}"'
+//     !python -c "import subprocess; b=subprocess.check_output(['git','rev-parse','--abbrev-ref','HEAD']).decode().strip().replace('/','_'); print('\'-DGIT_BRANCH=\"' + b + '\"\'')"
 
 #ifdef PIO_ENV_NAME
-  #define BUILD_ENV_STR STR(PIO_ENV_NAME)
-
 #ifdef GIT_BRANCH
-  #define BUILD_BRANCH_STR STR(GIT_BRANCH)
+  #define BUILD_BRANCH_STR GIT_BRANCH
 #else
   #define BUILD_BRANCH_STR "DCC-EX"
 #endif
 
   StringFormatter::send(stream,
       F("<* %S  %S  %S %S *>\n"),
-      F(BUILD_ENV_STR), F(BUILD_BRANCH_STR), F(__DATE__), F(__TIME__));
+      F(PIO_ENV_NAME), F(BUILD_BRANCH_STR), F(__DATE__), F(__TIME__));
 #endif
 
 }

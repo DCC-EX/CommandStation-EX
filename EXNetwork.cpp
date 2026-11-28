@@ -141,10 +141,15 @@ private:
 };
 static std::vector<exNetworkClient> throttleClients; // A list to hold all clients.
 
-#ifdef ARDUINO_ARCH_ESP32
 void EXNetwork::restartEthernetServices() {
+#if defined(ETHERNET_CS_PIN)
   DIAG(F("Ethernet service recovery starting: hardware %d, IP %s"),
        Ethernet.hardwareStatus(), EthernetInterface::getIPAddress().toString().c_str());
+#else
+  DIAG(F("Ethernet service recovery starting: IP %s"),
+       EthernetInterface::getIPAddress().toString().c_str());
+#endif
+
   while (!throttleClients.empty()) {
     const auto clientId = static_cast<byte>(throttleClients.size() - 1);
     CommandDistributor::forget(clientId);
@@ -158,18 +163,20 @@ void EXNetwork::restartEthernetServices() {
   udpTx.stop();
   _SHIM_::stopUDPListeners();
   udpTx.stop();
-  const bool txStarted = udpTx.begin(0);
+  const bool txStarted = udpTx.begin(IP_PORT+2);
   const bool throttleStarted = _SHIM_::startUDPListener(throttleMulticastIP, IP_PORT);
   const bool nodeStarted = _SHIM_::startUDPListener(nodeMulticastIP, NODE_PORT);
   DIAG(F("Ethernet socket recovery results: tx %d, throttle multicast %d, node multicast %d"),
        txStarted, throttleStarted, nodeStarted);
 
   EthernetInterface::restartMDNS();
+#ifdef ARDUINO_ARCH_ESP32
   EthernetOTA.networkRestored();
+#endif
   DIAG(F("Ethernet service recovery complete: IP %s"),
        EthernetInterface::getIPAddress().toString().c_str());
 }
-#endif
+
 
 IPAddress EXNetwork::myipaddress = { 0 , 0 , 0 , 0 };
 
@@ -191,6 +198,7 @@ void EXNetwork::setup() {
   nodeMulticastIP[3] = EXNetworkPreferences::getNodeGroup();
 
   // Socket server for old style throttle connections.
+/*
 #if defined(ETHERNET_CS_PIN)
   static bool serversStarted = false;
   if (!serversStarted) {
@@ -201,10 +209,32 @@ void EXNetwork::setup() {
     serversStarted = true;
   }
 #endif
+*/
+  // Socket server for old style throttle connections.
+#if defined(ETHERNET_CS_PIN)
+  static bool ethernetServersStarted = false;
+#if defined(ARDUINO_ARCH_ESP32)
+  if (!exNetworkUsingEthernet || !ethernetServersStarted) {
+    throttleServer.begin();
+    webServer.begin();
+    if (exNetworkUsingEthernet) ethernetServersStarted = true;
+  }
+#else
+  if (!ethernetServersStarted) {
+    throttleServer.begin();
+    webServer.begin();
+    ethernetServersStarted = true;
+  }
+#endif
+#else
+  throttleServer.begin();
+  webServer.begin();
+#endif
+
   DIAG(F("throttleServer started on port %d"), IP_PORT);
   DIAG(F("webServer started on port 80"));
 
-  if (!udpTx.begin(0)) {
+  if (!udpTx.begin(IP_PORT+2)) {
     DIAG(F("udpTx failed to start"));
   }
 
@@ -298,7 +328,45 @@ void EXNetwork::processOneUdpPacket() {
   if (!packet) return;
 
   if (!packet->incoming) {
-      udpTx.beginPacket(packet->remoteIP, packet->port) && udpTx.write(packet->data, packet->length) && udpTx.endPacket();
+//      udpTx.beginPacket(packet->remoteIP, packet->port) && udpTx.write(packet->data, packet->length) && udpTx.endPacket();
+#if defined(ETHERNET_CS_PIN)
+    EthernetUDP *w5500Udp = rawEthernetUDP(udpTx);
+    bool isMulticast = ((packet->remoteIP[0] & 0xF0) == 0xE0);
+    if (w5500Udp && isMulticast) {
+      if (w5500Udp->beginPacket(packet->remoteIP, packet->port)) {
+        w5500Udp->write(packet->data, packet->length);
+        uint8_t s = reinterpret_cast<EthernetUDP_Exposed *>(w5500Udp)->getSocketIndex();
+        if (s < MAX_SOCK_NUM) {
+          uint8_t destMac[6] = {
+            0x01, 0x00, 0x5E,
+            static_cast<uint8_t>(packet->remoteIP[1] & 0x7F),
+            packet->remoteIP[2],
+            packet->remoteIP[3]
+          };
+          SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+          W5100.writeSnIR(s, 0xFF);
+          W5100.writeSnDHAR(s, destMac);
+          W5100.execCmdSn(s, Sock_SEND_MAC);
+          uint32_t t0 = micros();
+          while (!(W5100.readSnIR(s) & SnIR::SEND_OK)) {
+            uint8_t ir = W5100.readSnIR(s);
+            if ((ir & SnIR::TIMEOUT) || (micros() - t0 >= 5000UL)) {
+              W5100.writeSnIR(s, SnIR::SEND_OK | SnIR::TIMEOUT);
+              break;
+            }
+          }
+          W5100.writeSnIR(s, SnIR::SEND_OK);
+          SPI.endTransaction();
+        }
+      }
+    } else
+#endif
+    {
+      if (udpTx.beginPacket(packet->remoteIP, packet->port)) {
+        udpTx.write(packet->data, packet->length);
+        udpTx.endPacket();
+      }
+    }
      if (Diag::NODE && packet->port==NODE_PORT)
          DIAG(F("Node out: %s"), packet->data);
      return;
@@ -357,9 +425,11 @@ void EXNetwork::loop() {
     for (clientId = 0; clientId < throttleClients.size(); clientId++) {
       if (throttleClients[clientId].recycle(client)) {
         #ifdef ARDUINO_ARCH_ESP32
-        // ESP32: recycling a client that has already been accepted.
-        DIAG(F("Recycle client %d %s:%d"), clientId,
-             client.remoteIP().toString().c_str(), client.remotePort());
+          if (!exNetworkUsingEthernet) {
+            // ESP32: recycling a client that has already been accepted.
+            DIAG(F("Recycle client %d %s:%d"), clientId,
+                 client.remoteIP().toString().c_str(), client.remotePort());
+					}
         #endif
         //STM32: recycling a client happens every incoming packet.
         break;
@@ -441,6 +511,7 @@ void EXNetwork::teardown() {
   if (isUp()) {
     _SHIM_::stopUDPListeners();
     udpTx.stop();
+    NodeManager::setup(false);
   }
 
   // Terminate all client connections.
@@ -449,6 +520,7 @@ void EXNetwork::teardown() {
     throttleClients.back().close();
     throttleClients.pop_back();
   }
+  while (outboundRing->read() >= 0) {}
 
 #if defined(ARDUINO_ARCH_ESP32) || (__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   webServer.end();

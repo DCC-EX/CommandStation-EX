@@ -77,6 +77,20 @@ void NodeManager::shareNodeNameToCS() {
 
 
 void NodeManager::setup(bool enabledFlag) {
+    if (enabledFlag && !enabled) {
+        while (firstOtherNode) {
+            OtherNode *tmp = firstOtherNode->next;
+            delete firstOtherNode;
+            firstOtherNode = tmp;
+        }
+        SODReset();
+    } else if (!enabledFlag) {
+        while (firstOtherNode) {
+            OtherNode *tmp = firstOtherNode->next;
+            delete firstOtherNode;
+            firstOtherNode = tmp;
+        }
+    }
     enabled = enabledFlag;
 }
 
@@ -145,6 +159,7 @@ unsigned long NodeManager::sodTime = 0;
 
 
 void NodeManager::loop() {
+    if (!enabled) return;
     if (sodState == SOD_DONE) return;
     if (millis()<sodTime) return;
 
