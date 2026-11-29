@@ -111,7 +111,6 @@ public:
   }
   void flush() override {
     if (ethernet) ethernetClient.flush();
-    else wifiClient.flush();
   }
   void stop() override {
     if (ethernet) ethernetClient.stop();

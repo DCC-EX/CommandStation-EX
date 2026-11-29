@@ -9,8 +9,8 @@
 static SemaphoreHandle_t udpMutex = nullptr;
 class UdpQueueLock {
 public:
-  UdpQueueLock() { xSemaphoreTake(udpMutex, portMAX_DELAY); }
-  ~UdpQueueLock() { xSemaphoreGive(udpMutex); }
+  UdpQueueLock() { if (udpMutex) xSemaphoreTake(udpMutex, portMAX_DELAY); }
+  ~UdpQueueLock() { if (udpMutex) xSemaphoreGive(udpMutex); }
 };
 #else
 class UdpQueueLock {
@@ -20,12 +20,20 @@ public:
 #endif
 
 namespace {
-constexpr size_t UDP_QUEUE_CAPACITY = 8;
 constexpr size_t UDP_BATCH_MAX_SIZE = 1460;
-EXNetworkUdpPacket packets[UDP_QUEUE_CAPACITY];
-EXNetworkUdpPacket processingPacket;
-size_t head = 0;
-size_t count = 0;
+constexpr size_t UDP_RECYCLE_KEEP_IDLE = 4;
+
+struct PooledUdpPacket {
+  EXNetworkUdpPacket packet;
+  PooledUdpPacket *next;
+};
+
+PooledUdpPacket *firstPending = nullptr;
+PooledUdpPacket *lastPending = nullptr;
+PooledUdpPacket *firstRecycled = nullptr;
+PooledUdpPacket *currentlyProcessing = nullptr;
+size_t allocatedCount = 0;
+size_t recycledCount = 0;
 unsigned long dropped = 0;
 }
 
@@ -43,36 +51,61 @@ bool EXNetworkUdp::setup() {
 bool EXNetworkUdp::addPacket(bool incoming, const IPAddress &ip, uint16_t port,
                              const unsigned char *data, size_t length) {
   if (!data || !length || length > EXNETWORK_UDP_MAX_SIZE) return false;
+
   UdpQueueLock lock;
-  if (!incoming && count) {
-    auto &tail = packets[(head + count - 1) % UDP_QUEUE_CAPACITY];
-    if (!tail.incoming && tail.remoteIP == ip && tail.port == port &&
-        tail.length + length <= UDP_BATCH_MAX_SIZE) {
-      memcpy(tail.data + tail.length, data, length);
-      tail.length += length;
-      tail.data[tail.length] = 0;
-      return true;
+
+  // Outbound packets merge into the tail packet only if destination matches and fits in MTU.
+  // Inbound packets never merge so datagram boundaries and FIFO order are strictly preserved.
+  if (!incoming && lastPending && !lastPending->packet.incoming &&
+      lastPending->packet.remoteIP == ip && lastPending->packet.port == port &&
+      lastPending->packet.length + length <= UDP_BATCH_MAX_SIZE) {
+    memcpy(lastPending->packet.data + lastPending->packet.length, data, length);
+    lastPending->packet.length += length;
+    lastPending->packet.data[lastPending->packet.length] = 0;
+    return true;
+  }
+
+  PooledUdpPacket *node = firstRecycled;
+  if (node) {
+    firstRecycled = node->next;
+    --recycledCount;
+  } else {
+    node = new PooledUdpPacket;
+    if (!node) {
+      ++dropped;
+      return false;
     }
+    ++allocatedCount;
+    DIAG(F("UDP Queue allocated=%u"), (unsigned int)allocatedCount);
   }
-  if (count == UDP_QUEUE_CAPACITY) {
-    ++dropped;
-    return false;
+
+  node->next = nullptr;
+  node->packet.length = length;
+  node->packet.incoming = incoming;
+  node->packet.remoteIP = ip;
+  node->packet.port = port;
+  memcpy(node->packet.data, data, length);
+  node->packet.data[length] = 0;
+
+  if (lastPending) {
+    lastPending->next = node;
+  } else {
+    firstPending = node;
   }
-  auto &packet = packets[(head + count) % UDP_QUEUE_CAPACITY];
-  packet.length = length;
-  packet.incoming = incoming;
-  packet.remoteIP = ip;
-  packet.port = port;
-  memcpy(packet.data, data, length);
-  packet.data[length] = 0;
-  ++count;
+  lastPending = node;
   return true;
 }
 
 void EXNetworkUdp::clear() {
   UdpQueueLock lock;
-  head = 0;
-  count = 0;
+  while (firstPending) {
+    PooledUdpPacket *node = firstPending;
+    firstPending = node->next;
+    node->next = firstRecycled;
+    firstRecycled = node;
+    ++recycledCount;
+  }
+  lastPending = nullptr;
 }
 
 unsigned long EXNetworkUdp::takeDroppedCount() {
@@ -84,10 +117,27 @@ unsigned long EXNetworkUdp::takeDroppedCount() {
 
 EXNetworkUdpPacket *EXNetworkUdp::getPendingPacket() {
   UdpQueueLock lock;
-  if (!count) return nullptr;
-  processingPacket = packets[head];
-  head = (head + 1) % UDP_QUEUE_CAPACITY;
-  --count;
-  return &processingPacket;
+
+  // Recycle the previous packet (or trim excess recycled buffers when queue is idle)
+  if (currentlyProcessing) {
+    if (!firstPending && recycledCount >= UDP_RECYCLE_KEEP_IDLE) {
+      delete currentlyProcessing;
+      --allocatedCount;
+    } else {
+      currentlyProcessing->next = firstRecycled;
+      firstRecycled = currentlyProcessing;
+      ++recycledCount;
+    }
+    currentlyProcessing = nullptr;
+  }
+
+  if (!firstPending) return nullptr;
+
+  currentlyProcessing = firstPending;
+  firstPending = firstPending->next;
+  if (!firstPending) lastPending = nullptr;
+  currentlyProcessing->next = nullptr;
+
+  return &currentlyProcessing->packet;
 }
 #endif
