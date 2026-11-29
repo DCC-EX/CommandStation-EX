@@ -37,7 +37,9 @@ Turntable::Turntable() {}
 Turntable* Turntable::create(uint16_t id, TurntableType turntableType,uint16_t homeAngle,VPIN extVpin, const char * description) {
     Turntable *tt = get(id);
     if (tt) {
-      DIAG(F("Duplicate Turntable ID: %d\n"), id);
+      if (turntableType != TURNTABLE_REMOTE) {
+        DIAG(F("Duplicate Turntable ID: %d\n"), id);
+      }
       return nullptr;
     }
     tt = new Turntable();
@@ -61,7 +63,9 @@ Turntable* Turntable::create(uint16_t id, TurntableType turntableType,uint16_t h
   TurntablePosition* Turntable::addPosition(uint8_t idx, uint16_t value, uint16_t angle, const char * description) {
     for (auto p=_firstPosition;p;p=p->next) {
       if (p->index==idx) {
-        DIAG(F("Duplicate Turntable %d Position Index: %d\n"), id, idx);
+        if (type != TURNTABLE_REMOTE) {
+          DIAG(F("Duplicate Turntable %d Position Index: %d\n"), id, idx);
+        }
         return nullptr;
       }
     }
@@ -155,10 +159,16 @@ bool Turntable::setPosition(uint16_t id, uint8_t position, byte activity, bool t
     if (!pp) return false; // Position not found
   
     previousPosition = position;
+    position = newposition;
+    moving = true;
     if (type==TURNTABLE_EXTT) IODevice::writeAnalogue(extVpin, pp->exttData, activity);
     if (type==TURNTABLE_DCC) DCC::setAccessory(pp->dccAddress>>3, pp->dccAddress & 0x03, 1);
     if (tellNodes) NodeManager::cast(F("<i %d %d %d>"), id, newposition, activity);
     CommandDistributor::broadcastTurntable(id, newposition, true); // is moving
+#if defined(EXRAIL_ACTIVE)
+    RMFT2::rotateEvent(id, true);
+#endif
+
     return true;
   }
 

@@ -171,7 +171,22 @@ LookList* RMFT2::LookListLoader(OPCODE op1, OPCODE op2, OPCODE op3) {
 
     // Note NVS values on ON*() statements are decoded once here
     // and flagged as needing boot if changed
-    if (opcode==op1 || opcode==op2 || opcode==op3)  list->add(getOperand(progCounter,0,true),progCounter);   
+    if (opcode==op1 || opcode==op2 || opcode==op3) {
+       auto operand=getOperand(progCounter,0,true);
+
+       // Special case processing for linear / addr-subaddr conversion
+       if (opcode==OPCODE_ONACTIVATE || opcode==OPCODE_ONDEACTIVATE) {
+         // these opcodes require conversion of addr,subaddr to the address
+         // as will be sent for the lookup by DCC::setAccessory
+         int16_t addr=operand;
+         int16_t subaddr=getOperand(progCounter,1,true) & 0x03;
+         operand=(addr<<2) | subaddr;
+       }
+       else if (opcode==OPCODE_ONACTIVATEL || opcode==OPCODE_ONDEACTIVATEL) {
+         operand+=3;
+       }
+       list->add(operand,progCounter);   
+    }
   }
   return list;
 }
@@ -193,8 +208,8 @@ LookList* RMFT2::LookListLoader(OPCODE op1, OPCODE op2, OPCODE op3) {
   }
   onThrowLookup=LookListLoader(OPCODE_ONTHROW);
   onCloseLookup=LookListLoader(OPCODE_ONCLOSE);
-  onActivateLookup=LookListLoader(OPCODE_ONACTIVATE);
-  onDeactivateLookup=LookListLoader(OPCODE_ONDEACTIVATE);
+  onActivateLookup=LookListLoader(OPCODE_ONACTIVATE, OPCODE_ONACTIVATEL);
+  onDeactivateLookup=LookListLoader(OPCODE_ONDEACTIVATE, OPCODE_ONDEACTIVATEL);
   onChangeLookup=LookListLoader(OPCODE_ONCHANGE);
   onClockLookup=LookListLoader(OPCODE_ONTIME);
   onRotateLookup=LookListLoader(OPCODE_ONROTATE);
@@ -854,7 +869,8 @@ void RMFT2::loop2() {
     break;
 
   case OPCODE_IFTTPOSITION: // do block if turntable at this position
-    skipIf=Turntable::getPosition(operand)!=(int)getOperand(1);
+    skipIf=Turntable::isMoving(operand) ||
+           Turntable::getPosition(operand)!=(int)getOperand(1);
     break;
 
   case OPCODE_ENDIF:
@@ -934,14 +950,22 @@ void RMFT2::loop2() {
     DCC::setThrottle(operand,getOperand(1), false);
     break;
 
-  case OPCODE_DCCACTIVATE: {
-    // operand is address<<3 | subaddr<<1 | active
-    int16_t addr=operand>>3;
-    int16_t subaddr=(operand>>1) & 0x03;
-    bool active=operand & 0x01;
-    DCC::setAccessory(addr,subaddr,active);
+  case OPCODE_ACTIVATE:
+  case OPCODE_DEACTIVATE: {
+    int16_t addr=operand;
+    int16_t subaddr=getOperand(1) & 0x03;
+    DCC::setAccessory(addr,subaddr,opcode==OPCODE_ACTIVATE);
     break;
-  }
+    }
+  case OPCODE_ACTIVATEL:
+  case OPCODE_DEACTIVATEL: {
+    // algorithm copied from ZZ(a,address,activate) command in DCCEXCommands.h 
+    int16_t addr=(operand - 1) / 4 + 1;
+    int16_t subaddr=(operand-1)%4;
+    DCC::setAccessory(addr,subaddr,opcode==OPCODE_ACTIVATEL);
+    break;
+    }
+
    case OPCODE_ASPECT: {
     int16_t address=operand;
     byte aspect=getOperand(1) & 0x1f;
@@ -1124,13 +1148,42 @@ void RMFT2::loop2() {
   case OPCODE_NEOPIXEL_OFF: 
     // OPCODE_NEOPIXELx,V(vpin),OPCODE_PAD,V(red),OPCODE_PAD,V(green),OPCODE_PAD,V(blue),OPCODE_PAD,V(count)
     { 
-      VPIN vpin=operand;
-      byte red=getOperand(1) &0xff;
-      byte green=getOperand(2) &0xff;
-      byte blue=getOperand(3) &0xff;
-      auto count=getOperand(4);
+      if(operand < 0) {
+        DIAG(F("NEOPIXEL invalid VPIN:%d "), operand);
+      }
+      VPIN vpin = operand;
+      int16_t value = static_cast<int16_t>(getOperand(1));
+      const uint8_t red = value < 0 ? 0 : value > 255 ? 255 : value;
+      value = static_cast<int16_t>(getOperand(2));
+      const uint8_t green = value < 0 ? 0 : value > 255 ? 255 : value;
+      value = static_cast<int16_t>(getOperand(3));
+      const uint8_t blue = value < 0 ? 0 : value > 255 ? 255 : value;
+      value = static_cast<int16_t>(getOperand(4));
+      const uint8_t count = value < 1 ? 1 : value > 255 ? 255 : value;
+
       killBlinkOnVpin(vpin,count);
+      DIAG(F("NEOPIXEL VPIN:%d red:%d green:%d blue:%d count:%d"), vpin, red, green, blue, count);
       IODevice::writeAnalogueRange(vpin,(red<<8)|green,opcode==OPCODE_NEOPIXEL_ON,blue,count);
+    }
+    break;
+
+  case OPCODE_NEOPIXEL_BRIGHTNESS: 
+    // OPCODE_NEOPIXEL_BRIGHTNESS,V(pin),OPCODE_PAD,V(brightness),OPCODE_PAD,V(count)
+    {
+      int16_t value = static_cast<int16_t>(getOperand(1));
+      const uint8_t brightness = value < 0 ? 0 : value > 255 ? 255 : value;
+
+      value = static_cast<int16_t>(getOperand(2));
+      const uint8_t count = value < 1 ? 1 : value > 255 ? 255 : value;
+
+      if (operand <= 0 ||static_cast<uint32_t>(operand) + count > 0x10000UL) {
+        DIAG(F("NEOPIXEL_BRIGHTNESS invalid VPIN:%d count:%d"), operand, count);
+        break;
+      }
+
+      DIAG(F("NEOPIXEL_BRIGHTNESS VPIN:%d bright:%d count:%d"), operand, brightness, count);
+      IODevice::writeAnalogueRange(operand, brightness, 0,
+          IODevice::NEOPIXEL_BRIGHTNESS_COMMAND, count);
     }
     break;
   
