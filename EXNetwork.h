@@ -35,7 +35,6 @@
 #define HAS_EXNETWORK
 typedef EthernetClient EXNetworkClient;
 typedef EthernetServer EXNetworkServer;
-typedef EthernetUDP EXNetworkUDPTx;
 #define _SHIM_ EthernetInterface
 #endif
 #endif
@@ -51,10 +50,11 @@ public:
   static void udpNodeMulticast(const char *buffer);
   static EXNetworkClient acceptWebInput();
   static IPAddress getMyIPAddress();
-  static void restartEthernetServices();
+  static void restartNetworkServices();
   
 private:
   static bool sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len);
+  static bool transmitUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len);
   static void processOneUdpPacket();
   static IPAddress myipaddress;
 };

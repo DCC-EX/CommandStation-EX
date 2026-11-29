@@ -47,6 +47,43 @@ struct UdpListener {
   uint16_t port = 0;
 };
 static UdpListener udpListeners[2];
+static EthernetUDP udpTx;
+
+bool EthernetInterface::startUDPTx() {
+  return udpTx.begin(2562);
+}
+
+void EthernetInterface::stopUDPTx() {
+  udpTx.stop();
+}
+
+bool EthernetInterface::transmitUDP(const IPAddress &ip, uint16_t port,
+                                    const uint8_t *data, size_t len) {
+  if (!udpTx.beginPacket(ip, port) || udpTx.write(data, len) != len) return false;
+#if defined(ETHERNET_CS_PIN)
+  if (ip[0] >= 224 && ip[0] <= 239) {
+    uint8_t txSocket = ((EthernetUDP_Exposed *)&udpTx)->getSocketIndex();
+    if (txSocket >= MAX_SOCK_NUM) return false;
+    uint8_t multicastMAC[6] = {0x01, 0x00, 0x5E, (uint8_t)(ip[1] & 0x7F), ip[2], ip[3]};
+    SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+    W5100.writeSnIR(txSocket, 0xFF);
+    W5100.writeSnDHAR(txSocket, multicastMAC);
+    W5100.execCmdSn(txSocket, Sock_SEND_MAC);
+    uint32_t startUs = micros();
+    while ((W5100.readSnIR(txSocket) & SnIR::SEND_OK) != SnIR::SEND_OK) {
+      if ((W5100.readSnIR(txSocket) & SnIR::TIMEOUT) || micros() - startUs >= 5000UL) {
+        W5100.writeSnIR(txSocket, SnIR::SEND_OK | SnIR::TIMEOUT);
+        SPI.endTransaction();
+        return false;
+      }
+    }
+    W5100.writeSnIR(txSocket, SnIR::SEND_OK);
+    SPI.endTransaction();
+    return true;
+  }
+#endif
+  return udpTx.endPacket();
+}
 
 static bool bindW5500Multicast(EthernetUDP &udp, const IPAddress &multicastIP, uint16_t port) {
   if (udp.beginMulticast(multicastIP, port)) return true;
@@ -107,10 +144,9 @@ bool EthernetInterface::receiveUDPPacket() {
 				listener.udp.flush();
 				continue;
 		  }
-      // ignore packets from own broadcast or multicast send
-      if (listener.udp.remoteIP() == Ethernet.localIP() ) continue; 
-      
-      EXNetworkUdp::addPacket(true, listener.udp.remoteIP(), listener.port, packetBuffer, length);
+      const IPAddress remoteIP = listener.udp.remoteIP();
+      if (remoteIP != getIPAddress())
+        EXNetworkUdp::addPacket(true, remoteIP, listener.port, packetBuffer, length);
       gotPacket = true;
       break;
     }
@@ -179,6 +215,12 @@ bool EthernetInterface::setup()
   DIAG(F("CS:%d"), ETHERNET_CS_PIN);
   Ethernet.init(ETHERNET_CS_PIN);
   ethernetInitialized = true;
+  const unsigned long linkWaitStarted = millis();
+  while (Ethernet.hardwareStatus() != EthernetNoHardware &&
+         Ethernet.linkStatus() == LinkOFF &&
+         millis() - linkWaitStarted < 3000) {
+    delay(100);
+  }
   if (Ethernet.hardwareStatus() != EthernetNoHardware &&
       Ethernet.linkStatus() == LinkOFF) {
     DIAG(F("Ethernet: no link, waiting for cable"));
@@ -192,7 +234,7 @@ bool EthernetInterface::setup()
   Ethernet.begin(mac,myIP);
 #else
 #if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
-  if (Ethernet.begin(mac, 3000) == 0) {
+  if (Ethernet.begin(mac, 10000) == 0) {
     DIAG(F("Ethernet: no DHCP at boot, waiting for link"));
     LCD(4, F("IP: No DHCP"));
     connected = false;
@@ -235,13 +277,6 @@ void EthernetInterface::setupMDNS() {
   mdns.begin(getIPAddress(), EXNetworkPreferences::getHostName());
 }
 
-void EthernetInterface::restartMDNS() {
-  udpMdns.stop();
-  const int result = mdns.begin(getIPAddress(), EXNetworkPreferences::getHostName());
-  DIAG(F("Ethernet mDNS restart result %d on %s"),
-       result, getIPAddress().toString().c_str());
-}
-
 void EthernetInterface::addService(const char *name, const char *proto, uint16_t port) {
   auto ptype= MDNSServiceTCP;
   if (strcmp(proto, "udp") == 0) ptype = MDNSServiceUDP;
@@ -277,7 +312,6 @@ void EthernetInterface::teardown() {
 #endif
     ethernetInitialized = false;
   }
-
 #if defined(ETHERNET_RST_PIN) && ETHERNET_RST_PIN >= 0
   pinMode(ETHERNET_RST_PIN, OUTPUT);
   digitalWrite(ETHERNET_RST_PIN, LOW);
@@ -289,7 +323,7 @@ void EthernetInterface::teardown() {
 
 void EthernetInterface::loop()
 {
-  if (!connected) {
+   if (!connected) {
 #ifdef ETHERNET_CS_PIN
     if (Ethernet.linkStatus() == LinkON) {
       byte mac[6];
@@ -308,13 +342,13 @@ void EthernetInterface::loop()
     if (Ethernet.linkStatus() == LinkON && Ethernet.localIP() != IPAddress(0, 0, 0, 0)) {
       ETH->MACFFR |= (1UL << 4);
       connected = true;
-    }
+		}
 #endif
-      if (connected) {
-        LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
-        DIAG(F("Ethernet link restored, IP %s"), Ethernet.localIP().toString().c_str());
-        EXNetwork::restartEthernetServices();
-      }
+    if (connected) {
+      LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
+      DIAG(F("Ethernet link restored, IP %s"), Ethernet.localIP().toString().c_str());
+      EXNetwork::restartNetworkServices();
+    }
     return;
   }
       
@@ -345,12 +379,17 @@ void EthernetInterface::loop()
         connected=false;
         return;
     default:
-        receiveUDPPacket();
         break;
-    }   
+    }
+    receiveUDPPacket();
 }
 
 #elif defined(ARDUINO_ARCH_ESP32)
+#if __has_include(<esp_mac.h>)
+#include <esp_mac.h>
+#else
+#include <esp_system.h>
+#endif
 
 // No default pins - define ETHERNET_PINS or individual SPI pins. see EthernetPins.h
 
@@ -545,6 +584,15 @@ void EthernetInterface::loop()
   }
 
     static constexpr unsigned long LINK_DOWN_DEBOUNCE_MS = 500;
+    static bool warnedAboutDisconnected = false;
+    if (!connected) {
+        if (!warnedAboutDisconnected) {
+            DIAG(F("Ethernet link polling stopped: interface disconnected"));
+            warnedAboutDisconnected = true;
+        }
+        return;
+    }
+    warnedAboutDisconnected = false;
 
     static bool warnedAboutLink = false;
     static bool confirmingLink = false;
@@ -633,9 +681,9 @@ void EthernetInterface::loop()
         DIAG(F("Ethernet Error: rebind fail"));
         return;
     default:
-        receiveUDPPacket();
         break;
     }
+    receiveUDPPacket();
 }
 
 #endif
