@@ -29,7 +29,6 @@
 #include <mbedtls/version.h>
 #include <Update.h>
 #include "TrackManager.h"
-#include "Display_Implementation.h"
 #include "DCC.h"
 #include "CommandDistributor.h"
 #include "DIAG.h"
@@ -390,23 +389,19 @@ void EthernetOTAClass::loop() {
       TrackManager::setMainPower(POWERMODE::OFF);
       TrackManager::setProgPower(POWERMODE::OFF);
       CommandDistributor::broadcastPower();
-      DISPLAY_START (
+      
         LCD(0,F("OTA update"));
         LCD(1,F("In progress..."));
-      );
+    
     });
     EthernetOTA.onEnd([]() {
-      DISPLAY_START (
         LCD(0,F("OTA update"));
         LCD(1,F("Complete"));
-      );
     });
     EthernetOTA.onError([](int error) {
       DIAG(F("EthernetOTA update error: %d"), error);
-      DISPLAY_START (
-        LCD(0,F("OTA update"));
-        LCD(1,F("Error: %d"), error);
-      );
+      LCD(0,F("OTA update"));
+      LCD(1,F("Error: %d"), error);
     });
     otaInitialised = true;
   }

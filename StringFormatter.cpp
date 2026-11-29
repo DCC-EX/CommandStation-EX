@@ -18,7 +18,7 @@
  */
 #include "StringFormatter.h"
 #include <stdarg.h>
-#include "DisplayInterface.h"
+#include "Display.h"
 #include "CommandDistributor.h"
 #include "NodeManager.h"
 #include "NVSTable.h"
@@ -68,8 +68,7 @@ void StringFormatter::lcd3(byte display, byte row, const FSH * input, va_list ar
 // final LCD stage 
 void StringFormatter::lcd4(byte display, byte row,const char * input,bool tellNodes) {
   // send to the display (if exists) and broadcast to clients
-  DisplayInterface::setRow(display, row);    
-  DisplayInterface::getDisplayHandler()->print(input);
+  Display::setRow(display, row, input);
   CommandDistributor::broadcastReply(
     CommandDistributor::COMMAND_TYPE, F("<@ %d %d \"%s\">\n"), display, row,
         input);

@@ -26,48 +26,42 @@
 // which library is involved.
 ////////////////////////////////////////////////////////////////////////////////////
 
-#ifndef LCD_Implementation_h
-#define LCD_Implementation_h
-#include "DisplayInterface.h"
-#include "SSD1306Ascii.h"
-#include "LiquidCrystal_I2C.h"
-#if defined(ST7789_DRIVER)
-#include "ST7789Display.h"
-#endif
+#ifndef DISPLAY_IMPLEMENTATION_H
+#define DISPLAY_IMPLEMENTATION_H
   
 
-// Implement the Display shim class as a singleton.
-// The DisplayInterface class implements a display handler with no code (null device);
-// The Display class sub-classes DisplayInterface to provide the common display code;
-// Then Display class talks to the specific device type classes:
-//    SSD1306AsciiWire for I2C OLED driver with SSD1306 or SH1106 controllers;
-//    LiquidCrystal_I2C for I2C LCD driver for HD44780 with PCF8574 'backpack'.
-//    ST7789Display for SPI TFT driver with ST7789 controller.
+// This file implements a setup for screens in config.h defines.
+// This method is deprecated.. displays are best setup with HAL statements 
+// in EXRAIL.
+// This file creates a setupDisplaysFromOldStyleDefines() function for use by the .ino
+// It is not designed to be used anywhere else.
+// Multiple screens may be set up as display 0 if you choose, they will be
+// kept in sync but may have very different hardware characteristics.
+  
+#if defined(OLED_DRIVER)
+    #include "SSD1306Ascii.h"
+#endif    
+  
+#if defined(LCD_DRIVER)
+   #include "LiquidCrystal_I2C.h"
+#endif
+
+#if defined(ST7789_DRIVER)
+  #include "ST7789Display.h"
+#endif
+
+void setupDisplaysFromOldStyleDefines() {
 
 #if defined(OLED_DRIVER)
-  #define DISPLAY_START(xxx) { \
-    DisplayInterface *t = new Display(new SSD1306AsciiWire(OLED_DRIVER)); \
-    t->begin(); \
-    xxx; \
-    t->refresh(); \
-  } 
+    new Display(new SSD1306AsciiWire(OLED_DRIVER),0);
+#endif    
   
-#elif defined(LCD_DRIVER)
-  #define DISPLAY_START(xxx) { \
-    DisplayInterface *t = new Display(new LiquidCrystal_I2C(LCD_DRIVER)); \
-    t->begin(); \
-    xxx;  \
-    t->refresh();}
-#elif defined(ST7789_DRIVER)
-  #define DISPLAY_START(xxx) { \
-    DisplayInterface *t = new Display(new ST7789Display(ST7789_DRIVER)); \
-    t->begin(); \
-    xxx;  \
-    t->refresh();}
-#else
-  #define DISPLAY_START(xxx) { \
-  xxx; \
-  }
-
+#if defined(LCD_DRIVER)
+    new Display(new LiquidCrystal_I2C(LCD_DRIVER),0);
 #endif
-#endif // LCD_Implementation_h
+
+#if defined(ST7789_DRIVER)
+   new Display(new ST7789Display(ST7789_DRIVER),0);
+#endif
+}
+#endif // DISPLAY_IMPLEMENTATION_H

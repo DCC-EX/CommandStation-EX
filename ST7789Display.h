@@ -32,7 +32,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include <SPI.h>
-#include "DisplayInterface.h"
+#include "DisplayDevice.h"
 
 class ST7789Display : public DisplayDevice {
 public:

@@ -1,5 +1,123 @@
 const oledScreens = new Map();
 
+// Parse escape sequences from Display::emitBuffer()
+// Format: `#RRGGBB` for foreground, `/RRGGBB` for background, `_` for underline
+// Multiple sequences can appear within one escape pair: `#FF0000_/00FF00`
+// Escape sequences: `...` where ... can be any combination of #, /, _ commands
+function parseDisplayText(text) {
+  const container = document.createElement('span');
+  let currentSpan = document.createElement('span');
+  let currentStyle = {
+    foreground: '#FFFFFF',
+    background: null,
+    underline: false
+  };
+  
+  container.appendChild(currentSpan);
+  
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i];
+    
+    if (char === '`') {
+      // Start of escape sequence
+      i++;
+      
+      // Process commands within the escape sequence until closing backtick
+      while (i < text.length) {
+        if (text[i] === '`') {
+          // End of escape sequence
+          i++;
+          break;
+        }
+        
+        const cmd = text[i];
+        i++;
+        let styleChanged = false;
+        
+        if (cmd === '#') {
+          // Foreground color - read up to 6 hex digits
+          let colorStr = '';
+          while (i < text.length && colorStr.length < 6) {
+            const hex = text[i];
+            if (/[0-9A-Fa-f]/.test(hex)) {
+              colorStr += hex;
+              i++;
+            } else {
+              break;
+            }
+          }
+          if (colorStr.length === 6) {
+            currentStyle.foreground = '#' + colorStr;
+            styleChanged = true;
+          } else if (colorStr.length === 0) {
+            // Empty = use default
+            if (currentStyle.foreground !== '#FFFFFF') {
+              currentStyle.foreground = '#FFFFFF';
+              styleChanged = true;
+            }
+          }
+        } else if (cmd === '/') {
+          // Background color - read up to 6 hex digits
+          let colorStr = '';
+          while (i < text.length && colorStr.length < 6) {
+            const hex = text[i];
+            if (/[0-9A-Fa-f]/.test(hex)) {
+              colorStr += hex;
+              i++;
+            } else {
+              break;
+            }
+          }
+          if (colorStr.length === 6) {
+            currentStyle.background = '#' + colorStr;
+            styleChanged = true;
+          } else if (colorStr.length === 0) {
+            // Empty = use default (no background)
+            if (currentStyle.background !== null) {
+              currentStyle.background = null;
+              styleChanged = true;
+            }
+          }
+        } else if (cmd === '_') {
+          // Toggle underline
+          currentStyle.underline = !currentStyle.underline;
+          styleChanged = true;
+        }
+        // Note: other characters in escape sequence are ignored (as in Display::emitBuffer)
+        
+        // If style changed, create a new span with the updated style
+        if (styleChanged) {
+          currentSpan = document.createElement('span');
+          applyStyle(currentSpan, currentStyle);
+          container.appendChild(currentSpan);
+        }
+      }
+    } else {
+      // Regular character - add to current span
+      currentSpan.appendChild(document.createTextNode(char));
+      i++;
+    }
+  }
+  
+  return container;
+}
+
+// Apply current style to a span element
+function applyStyle(span, style) {
+  span.style.color = style.foreground;
+  if (style.background) {
+    span.style.backgroundColor = style.background;
+  } else {
+    span.style.backgroundColor = '';
+  }
+  if (style.underline) {
+    span.style.textDecoration = 'underline';
+  } else {
+    span.style.textDecoration = '';
+  }
+}
+
 function syncOLEDWidths() {
   // Find the maximum natural width among all screens
   let maxWidth = 0;
@@ -107,7 +225,13 @@ function OLED(screenNum, row, text) {
   
   // Render only non-empty rows, sorted by row number
   const sortedRows = Array.from(rows.entries()).sort((a, b) => a[0] - b[0]);
-  screen.contentDiv.textContent = sortedRows.map(([, text]) => text).join('\n');
+  screen.contentDiv.innerHTML = '';
+  for (const [, rowText] of sortedRows) {
+    if (screen.contentDiv.children.length > 0) {
+      screen.contentDiv.appendChild(document.createElement('br'));
+    }
+    screen.contentDiv.appendChild(parseDisplayText(rowText));
+  }
   
   // Hide frame if no rows
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';

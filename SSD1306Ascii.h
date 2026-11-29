@@ -27,7 +27,7 @@
 
 #include "I2CManager.h"
 #include "DIAG.h"
-#include "DisplayInterface.h"
+#include "DisplayDevice.h"
 
 // Uncomment to remove lower-case letters to save 108 bytes of flash
 //#define NOLOWERCASE

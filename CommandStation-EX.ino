@@ -93,6 +93,9 @@ void setup()
   delay(STARTUP_DELAY);
 #endif
 
+// Deprecated display setup from old style defines
+  setupDisplaysFromOldStyleDefines();
+  
 // Initialise HAL layer before reading EEprom or setting up MotorDrivers 
   IODevice::begin();
 
@@ -109,11 +112,9 @@ void setup()
   #else 
     TrackManager::Setup(F("No Shield"));
   #endif
-  DISPLAY_START (
     // This block is still executed for DIAGS if display not in use
     LCD(0,F("DCC-EX v" VERSION));
     LCD(1,F("Lic GPLv3"));
-  );
 
   // Responsibility 2: Start all the communications before the DCC engine
   EXNetwork::setup();
@@ -184,7 +185,7 @@ void loop()
   RMFT::loop();  // ignored if no automation
 
   // Display refresh
-  DisplayInterface::loop();
+  Display::loop();
 
   // Handle/update IO devices.
   IODevice::loop();

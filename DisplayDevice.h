@@ -18,10 +18,28 @@
  *  You should have received a copy of the GNU General Public License
  *  along with CommandStation.  If not, see <https://www.gnu.org/licenses/>.
  */
+#ifndef DisplayDevice_h
+#define DisplayDevice_h
 
-#include "DisplayInterface.h"
+#include <Arduino.h>
 
-// Install null display driver initially - will be replaced if required.
-DisplayInterface *DisplayInterface::_displayHandler = new DisplayInterface();
-
-uint8_t DisplayInterface::_selectedDisplayNo = 255;
+class DisplayDevice {
+public:
+  virtual bool begin() { return true; }
+  virtual void clearNative() = 0;
+  virtual void setRowNative(uint8_t line) = 0;
+  virtual size_t writeNative(uint8_t c) = 0;
+  virtual void writeForegroundColour(uint16_t rgb565) {
+    // Ignore by default when the display does not support formatting
+  }
+  virtual void writeBackgroundColour(uint16_t rgb565) {
+    // Ignore by default when the display does not support formatting
+  }
+  virtual void writeUnderline(bool underline) {
+    // Ignore by default when the display does not support formatting
+  }
+  virtual bool isBusy() = 0;
+  virtual uint16_t getNumRows() = 0;
+  virtual uint16_t getNumCols() = 0;
+};
+#endif

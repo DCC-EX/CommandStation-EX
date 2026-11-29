@@ -21,23 +21,13 @@
 #define Display_h
 #include <Arduino.h>
 #include "defines.h"
-#include "DisplayInterface.h"
+#include "DisplayDevice.h"
 
 // Allow maximum message length to be overridden from config.h
 #if !defined(MAX_MSG_SIZE)
-#define MAX_MSG_SIZE 20 
+#define MAX_MSG_SIZE 200 
 #endif
-
-// Set default scroll mode (overridable in config.h)
-#if !defined(SCROLLMODE) 
-#define SCROLLMODE 1
-#endif
-
-// This class is created in Display_Implementation.h
-
-class Display : public DisplayInterface {
-public:
-  Display(DisplayDevice *deviceDriver, uint8_t displayNo = 0);
+#define MAX_CHARACTER_COLS MAX_MSG_SIZE
 #if !defined (MAX_CHARACTER_ROWS)
   #if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_STM32)
     static const int MAX_CHARACTER_ROWS = 17;
@@ -45,41 +35,70 @@ public:
     static const int MAX_CHARACTER_ROWS = 8;
   #endif
 #endif
-  static const int MAX_CHARACTER_COLS = MAX_MSG_SIZE;
-  static const long DISPLAY_SCROLL_TIME = 3000;  // 3 seconds
 
-  void _shareNodesToCS() override;
-private:
-  DisplayDevice *_deviceDriver;
+// Set default scroll mode (overridable in config.h)
+#if !defined(SCROLLMODE) 
+#define SCROLLMODE 1
+#endif
 
-  unsigned long lastScrollTime = 0;
-  uint8_t hotRow = 0;
-  uint8_t hotCol = 0;
-  uint8_t slot = 0;
-  uint8_t rowFirst = 0;
-  uint8_t rowCurrent = 0;
-  uint8_t charIndex = 0;
-  char buffer[MAX_CHARACTER_COLS + 1];
-  char* bufferPointer = 0;
-  bool noMoreRowsToDisplay = false;
-  uint16_t numScreenRows;
-  uint16_t numScreenColumns = MAX_CHARACTER_COLS;
-
-  char rowBuffer[MAX_CHARACTER_ROWS][MAX_CHARACTER_COLS+1];
-
+class DisplayRow {
 public:
-  void begin() override;  
-  void _clear() override;
-  void _setRow(uint8_t line) override;
-  size_t _write(uint8_t b) override;
-  void _refresh() override;
-  void _displayLoop() override;
-  Display *loop2(bool force);
-  bool findNonBlankRow();
-  bool isCurrentRowBlank();
-  void moveToNextRow();
-  uint8_t countNonBlankRows();
+  void setRow(const char * text,int16_t driverWidth);
+  void tick(int16_t width);
+  int16_t countDisplayablCharacters();
+  
+  char buffer[MAX_CHARACTER_COLS+1];
+  byte displayableCharacterCount;
+  int16_t tickerIndent;
+  int16_t renderedInSlot=-1;
+};
 
+
+class Display  {
+public:
+  Display(DisplayDevice *deviceDriver, uint8_t displayNo);
+  static void loop();
+  static void shareNodesToCS();
+  static void setRow(int16_t displayNo,int16_t row, const char * text);
+  
+
+protected:
+private:  
+
+  static Display * firstDisplay;
+  static Display * nextToLoop;
+  void setRow(int16_t row, const char * text);
+  int16_t _displayNo;
+  Display *nextDisplay = nullptr;
+  DisplayDevice *_deviceDriver;
+  static unsigned long tickerMillis;
+  void tick();
+  void loop2();
+  void shareNodeToCS();
+  unsigned long lastScrollTime = 0;
+  int16_t slot = -1;
+  int16_t rowFirst = 0;
+  int16_t rowCurrent = -1;
+  const char* bufferPointer = 0;
+  int16_t bufferIndex = 0;
+  int16_t runningTicker;
+  DisplayRow * row[MAX_CHARACTER_ROWS];
+
+  int16_t emitBuffer(const char * buffer, int16_t position,int16_t indent);
+  uint16_t _convertRGBtoRGB565(int32_t rgb888);
+  byte unhex(char c);
+  enum EmitBufferState {
+    NORMAL,
+    START_ESCAPE,
+    BUILD_FOREGROUND,
+    BUILD_BACKGROUND
+  };
+  EmitBufferState emitState;
+  bool emitUnderline=false;
+  bool emitHorizontalLine=false;
+  int16_t emitColumnCount;
+
+  void setBufferPointer(const char * buffer, int16_t tickerIndent);
 };
 
 #endif

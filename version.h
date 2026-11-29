@@ -3,7 +3,9 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.9.29"
+#define VERSION "5.9.30"
+//        - more display cleaning and tickertape
+// 5.9.30 - rewrite Display management to be much simpler and include colour support
 //        - <D SHARE> will kick off node sharing sequence for testing
 // 5.8.29 - fix display share screen 0 bug
 //        - EXRAIL fix to allow use of NVS in activate/deactivate type commands

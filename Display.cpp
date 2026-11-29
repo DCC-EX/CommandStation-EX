@@ -48,144 +48,175 @@
 
 #include "Display.h"
 #include "NodeManager.h"
+#include "version.h"
+
+Display* Display::firstDisplay = nullptr;
+Display* Display::nextToLoop = nullptr;
+
+int16_t DisplayRow::countDisplayablCharacters() {
+  int16_t count = 0;
+  bool inBacktick = false;
+  auto text=buffer;
+  while (*text) {
+    if (*text == '`') inBacktick = !inBacktick;
+    else if (!inBacktick) count++;
+    text++;
+  }
+  return count;
+}
+
+void Display::setRow(int16_t displayNo,int16_t row, const char * text) {
+  if (row<0 || row>=MAX_CHARACTER_ROWS) return;
+  for (auto d = firstDisplay; d != nullptr; d = d->nextDisplay) {
+    if (d->_displayNo == displayNo) d->setRow(row,text);
+  }
+}
+
+void Display::setRow(int16_t rowNumber, const char * text) {
+      auto r=row[rowNumber];
+      if (!r) {
+        r = new DisplayRow();
+        row[rowNumber] = r;
+      }
+      r->setRow(text,_deviceDriver->getNumCols());
+
+      // kill slot rendering for all rows, as this may have chenged the scroll state
+      for (int i = 0; i < MAX_CHARACTER_ROWS; i++) {
+        if (row[i])row[i]->renderedInSlot = -1;
+      }
+    }
+
+void DisplayRow::setRow(const char * text, int16_t driverWidth) {
+      strncpy(buffer, text, MAX_CHARACTER_COLS);
+      buffer[MAX_CHARACTER_COLS] = '\0'; // Ensure null termination
+      displayableCharacterCount = countDisplayablCharacters();
+      if (displayableCharacterCount > driverWidth)
+        tickerIndent = driverWidth-1;
+      else tickerIndent = 0;
+}
 
 // Constructor - allocates device driver.
 Display::Display(DisplayDevice *deviceDriver, uint8_t displayNo) {
   _deviceDriver = deviceDriver;
   // Get device dimensions in characters (e.g. 16x2).
-  numScreenColumns = _deviceDriver->getNumCols();
-  numScreenRows = _deviceDriver->getNumRows();
-  for (uint8_t row = 0; row < MAX_CHARACTER_ROWS; row++) 
-    rowBuffer[row][0] = '\0';
-  
-  addDisplay(displayNo);  // Add this display
-};
-
-void Display::begin() {
+  nextDisplay = firstDisplay;
+  firstDisplay = this;
+  for(int i=0;i<MAX_CHARACTER_ROWS;i++) row[i] = nullptr;
+  _displayNo = displayNo;
   _deviceDriver->begin();
   _deviceDriver->clearNative();
+  tickerMillis = millis();
+  if (displayNo == 0) {
+    setRow(0,"DCC-EX v" VERSION );
+    setRow(1,"Lic GPLv3");
+  }
 }
 
-void Display::_shareNodesToCS() {
+void Display::shareNodesToCS() {
+  for (auto d = firstDisplay; d != nullptr; d = d->nextDisplay)
+    d->shareNodeToCS();
+}
+
+void Display::shareNodeToCS() {
   if (_displayNo==0 && StringFormatter::alternativeScreen0==0) return;
-  
+
   for (int i = 0; i < MAX_CHARACTER_ROWS; i++) {
-    char copyrow[MAX_CHARACTER_COLS+1];
-    strncpy(copyrow, rowBuffer[i], MAX_CHARACTER_COLS);
-    // trim any trailing whitespace
-    for (int j = MAX_CHARACTER_COLS - 1; j >= 0; j--) {
-      if (copyrow[j] == ' ' || copyrow[j] == '\t') {
-        copyrow[j] = '\0';
-      } else {
-        break;
-      }
-    }
-    if (copyrow[0] == '\0') continue;  // Skip empty rows
+    auto r=row[i];
+    if (!r) continue;
+    if (r->buffer[0] == '\0') continue;  // Skip empty rows
     auto displayForNodes = _displayNo;
     auto rowForNodes = i;
     if (displayForNodes==0) {
       rowForNodes+=StringFormatter::alternativeScreen0RowOffset;
       displayForNodes=StringFormatter::alternativeScreen0; // for node screen sharing
-   }
-  
-    NodeManager::cast(F("<@ %d %d \"%s\">"), displayForNodes, rowForNodes, copyrow);
+    } 
+    NodeManager::cast(F("<@ %d %d \"%s\">"), displayForNodes, rowForNodes, r->buffer );
   }
 }
 
-void Display::_clear() {
-  _deviceDriver->clearNative();
-  for (uint8_t row = 0; row < MAX_CHARACTER_ROWS; row++) 
-    rowBuffer[row][0] = '\0';
-}
-
-void Display::_setRow(uint8_t line) {
-  hotRow = line;
-  hotCol = 0;
-  rowBuffer[hotRow][0] = '\0';  // Clear existing text
-}
-
-size_t Display::_write(uint8_t b) {
-  if (hotRow >= MAX_CHARACTER_ROWS || hotCol >= MAX_CHARACTER_COLS) return -1;
-  rowBuffer[hotRow][hotCol] = b;
-  hotCol++;
-  rowBuffer[hotRow][hotCol] = '\0';
-  return 1;
-}
-
-// Refresh screen completely (will block until complete). Used
-// during start-up.
-void Display::_refresh() {
-  loop2(true);
-}
+unsigned long Display::tickerMillis = 0;
 
 // On normal loop entries, loop will only make one output request on each
 // entry, to avoid blocking while waiting for the I2C.
-void Display::_displayLoop() {
-  // If output device is busy, don't do anything on this loop
-  // This avoids blocking while waiting for the device to complete.
-  if (!_deviceDriver->isBusy()) loop2(false);
-}
+void Display::loop() {
+  auto currentMillis = millis();
 
-Display *Display::loop2(bool force) {
-  unsigned long currentMillis = millis();
-
-  if (!force) {
-    // See if we're in the time between updates
-    if ((currentMillis - lastScrollTime) < DISPLAY_SCROLL_TIME)
-      return NULL;
-  } else {
-    // force full screen update from the beginning.
-    rowFirst = 0;
-    rowCurrent = 0;
-    bufferPointer = 0;
-    noMoreRowsToDisplay = false;
-    slot = 0;
+  // handle the ticker changes by adjusting the ticker indent for scrolling text
+  if (currentMillis - tickerMillis > 400) {
+    tickerMillis = currentMillis;
+    for (auto d=firstDisplay; d != nullptr; d = d->nextDisplay) d->tick();
   }
 
-  do {
-    if (bufferPointer == 0) {
-      // Search for non-blank row
-      while (!noMoreRowsToDisplay) {
-        if (!isCurrentRowBlank()) break;
-        moveToNextRow();
-        if (rowCurrent == rowFirst) noMoreRowsToDisplay = true;  
-      }
+  if (nextToLoop) nextToLoop=nextToLoop->nextDisplay; 
+  else nextToLoop=firstDisplay; 
+  if (nextToLoop) nextToLoop->loop2();
+}
 
-      if (noMoreRowsToDisplay) {
-        // No non-blank lines left, so draw blank line
-        buffer[0] = '\0';
-      } else {
-        // Non-blank line found, so copy it (including terminator)
-        for (uint8_t i = 0; i <= MAX_CHARACTER_COLS; i++)
-          buffer[i] = rowBuffer[rowCurrent][i];
-      }
-      _deviceDriver->setRowNative(slot);  // Set position for display
-      charIndex = 0;
-      bufferPointer = &buffer[0];
-    } else {
-      // Write next character, or a space to erase current position.
-      char ch = *bufferPointer;
-      if (ch) {
-        _deviceDriver->writeNative(ch);
-        bufferPointer++;
-      } else {
-        _deviceDriver->writeNative(' ');
-      }
+void Display::tick() {
+  auto width=_deviceDriver->getNumCols();
+  for (int i = 0; i < MAX_CHARACTER_ROWS; i++) {
+    auto r = row[i];
+    if (r) r->tick(width);
+  }
+}
 
-      if (++charIndex >= MAX_CHARACTER_COLS) {
-        // Screen slot completed, move to next nonblank row
-        bufferPointer = 0;
-        for (;;) {
-          moveToNextRow();
-          if (rowCurrent == rowFirst) {
-            noMoreRowsToDisplay = true;
-            break;
-          }  
-          if (!isCurrentRowBlank()) break;
-        }
-        // Move to next screen slot, if available
-        slot++;
-        if (slot >= numScreenRows) {
+void DisplayRow::tick(int16_t width) {
+  if (displayableCharacterCount > width) {
+    tickerIndent--;
+    if (tickerIndent <= - displayableCharacterCount) tickerIndent = width;
+    renderedInSlot = -1; 
+  }
+}
+
+void Display::loop2() {
+    
+  if (_deviceDriver->isBusy()) return;
+
+  if (bufferPointer) { 
+      // write the next character from the current buffer
+      bufferIndex=emitBuffer(bufferPointer, bufferIndex,runningTicker);
+      if (bufferIndex >=0) return; // continue on next call
+      bufferPointer=nullptr; // will be replaceed later
+    }
+  
+  slot++;
+  
+  if (slot >= _deviceDriver->getNumRows()) {
+    // screen full... go back to first slot
+    slot=0;
+    rowCurrent = -1;  // scroll mode TODO
+  }
+  
+  _deviceDriver->setRowNative(slot);  // Set position for display
+    
+  // find next non blank row to display
+  for (rowCurrent = rowCurrent+1 ; rowCurrent < MAX_CHARACTER_ROWS ; rowCurrent++) {
+    auto r=row[rowCurrent];
+    if (!r) continue;
+    if (r->buffer[0]) {
+      if (r->renderedInSlot == slot) {// skip rows already rendered in a slot
+        setBufferPointer(nullptr,0);
+        return; // next loop will pick next slot
+      }
+      r->renderedInSlot = slot;
+      setBufferPointer(r->buffer, r->tickerIndent);
+      return; // found a non-blank row, exit loop
+    }
+  }
+  // no non-blank rows found
+  setBufferPointer("",0);  // loop continues in next slot
+  return;
+}
+
+/* 
+  The following code block is for handling different scroll modes and updating the display accordingly.
+  It is currently commented out and serves as a reference for scroll behavior.
+
+  unsigned long currentMillis = millis();
+  // See if we're in the time between updates
+    if ((currentMillis - lastScrollTime) < DISPLAY_SCROLL_TIME)
+      return;
+
           // Last slot on screen written, so get ready for next screen update.
 #if SCROLLMODE==0
           // Scrollmode 0 scrolls continuously.  If the rows fit on the screen,
@@ -217,32 +248,168 @@ Display *Display::loop2(bool force) {
           noMoreRowsToDisplay = false;
           slot = 0;
           _deviceDriver->setRowNative(slot);  // Set position for display
-          lastScrollTime = currentMillis;
           return NULL;
         }
       }
     }
   } while (force);
+  lastScrollTime = currentMillis;
 
-  return NULL;
-}
+*/
 
-bool Display::isCurrentRowBlank() {
-  return (rowBuffer[rowCurrent][0] == '\0');
-}
-
-void Display::moveToNextRow() {
-  // Skip blank rows
-  if (++rowCurrent >= MAX_CHARACTER_ROWS) 
-      rowCurrent = 0;
-}
-
-uint8_t Display::countNonBlankRows() {
-  uint8_t count = 0;
-  for (uint8_t rowNumber=0; rowNumber<MAX_CHARACTER_ROWS; rowNumber++) {
-    if (rowBuffer[rowNumber][0] != '\0')
-      count++;
+void Display::setBufferPointer(const char * buffer, int16_t tickerIndent) {
+  bufferPointer = buffer;
+  runningTicker = tickerIndent;
+  // DIAG(F("setBufferPointer: d=%d s=%d r=%d \"%s\""), _displayNo, slot,rowCurrent, buffer);
+  bufferIndex = -1; // trigger start of buffer emission
   }
-  return count;
-}
   
+byte Display::unhex(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return 0xFF;  // Invalid hex digit
+}
+
+uint16_t Display::_convertRGBtoRGB565(int32_t rgb888) {
+  uint8_t r = rgb888 >> 16;
+  uint8_t g = (rgb888 >> 8) & 0xFF;
+  uint8_t b = rgb888 & 0xFF;
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+
+int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t indent) {
+
+  // this function emits a buffer to the display but only emits a single driver 
+  // write charactercall before returning. (so ease loop() time).
+
+  // position indicates the starting position in the buffer to emit from.
+  // so first call for a buffer should be at position 0... 
+  // returns position for next call or -1 for end of buffer
+
+  const int32_t defaultForeground = 0xFFFFFF; // default foreground colour white
+  const int32_t defaultBackground = 0x000000; // default background colour black
+  const int32_t colourUnchanged = 0xFF000000;
+  
+    
+  if (position==-1) {
+    // Initialize emission state for new buffer
+    emitColumnCount = 0;
+    emitState = NORMAL;
+    emitUnderline = false;
+    emitHorizontalLine = false;
+    _deviceDriver->writeForegroundColour(_convertRGBtoRGB565(defaultForeground));
+    _deviceDriver->writeBackgroundColour(_convertRGBtoRGB565(defaultBackground));
+    _deviceDriver->writeUnderline(emitUnderline);
+    return 0; // next call should start emitting from the beginning of the buffer
+  }
+  
+  // positive indent is how many spaces before the actual buffer content starts
+  // negative indent is how many characters to skip before starting the buffer content
+
+  if  (position==0) {
+
+    if (emitColumnCount<indent) {
+      _deviceDriver->writeNative(' ');
+      emitColumnCount++;
+      if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
+      return 0;
+    }
+
+    if (indent < 0) {
+      emitColumnCount= indent; // skip negative indent characters
+    }
+  }
+
+  int32_t colour = 0; // colour building area for parsing escape sequences
+  
+    
+  for (; ; position++) {
+    char c = buffer[position];
+    if (!c) {
+        _deviceDriver->writeNative(emitHorizontalLine ? 0xc4 : ' ');
+        emitColumnCount++;
+        if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
+        return position; // keep looking at the same position next time
+        }
+   
+    switch (emitState) {
+      case NORMAL:
+        if (c == '`') { // Escape character
+          // DIAG(F("emitBuffer: found escape character at position %d"), position);
+          emitState = START_ESCAPE;
+          continue;
+        } 
+        // non escape char, write to driver directly
+        if (emitColumnCount>=0) _deviceDriver->writeNative(c);
+        emitColumnCount++;
+        if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
+        return position+1; // return next position for caller to continue from
+        break;
+
+      case START_ESCAPE:
+        
+        if (c == '`') {
+          // Found end of escape pattern
+          // DIAG(F("emitBuffer: end of escape pattern at position %d"), position);
+          emitState = NORMAL;
+          continue;
+        }
+
+        if (c == '#') {
+          colour=colourUnchanged;  // default colour marker 
+          emitState = BUILD_FOREGROUND;
+          continue;
+        }
+        if (c == '/') {
+          colour=colourUnchanged;  // default colour marker 
+          emitState = BUILD_BACKGROUND;
+          continue;
+        }
+
+        if (c == '_') {
+          emitUnderline=!emitUnderline;
+          _deviceDriver->writeUnderline(emitUnderline); // tell driver underline state
+          continue;
+        }
+        if (c == '-') {
+          emitHorizontalLine=!emitHorizontalLine;
+          continue;
+        }
+        
+        // DIAG(F("emitBuffer: ignoring char '%c' inside escape at position %d"), c, position);
+        // other chars inside escape are ignored for now
+        break;
+
+      case BUILD_FOREGROUND:
+        { 
+          auto hex4 = unhex(c);
+          if (hex4 <= 0x0f) {
+            colour = (colour << 4) | hex4;
+            continue;
+          }
+          // found end of colour sequence (note unchanged colour reverts to default)
+          if (colour==colourUnchanged) colour=defaultForeground; // revert to default if unchanged
+          _deviceDriver->writeForegroundColour(_convertRGBtoRGB565(colour)); // tell driver foreground colour
+          emitState = START_ESCAPE;
+          position--; // check again from same place
+        }
+       break;
+       
+      case BUILD_BACKGROUND:
+        {
+          auto hex4 = unhex(c);
+          if (hex4 <= 0x0f) {
+            colour = (colour << 4) | hex4;
+            continue;
+          }
+          // found end of background sequence (note unchanged colour reverts to default)
+          if (colour==colourUnchanged) colour=defaultBackground; // revert to default if unchanged
+          _deviceDriver->writeBackgroundColour(_convertRGBtoRGB565(colour)); // tell driver background colour
+          emitState = START_ESCAPE;
+          position--; // check again from same place
+        }
+        break;
+    }
+  }
+}
