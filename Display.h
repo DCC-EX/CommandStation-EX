@@ -1,6 +1,6 @@
 /*
  *  © 2026, Paul M. Antoine
- *  © 2021, Chris Harlow, Neil McKechnie. All rights reserved.
+ *  © 2021,2026 Chris Harlow, Neil McKechnie. All rights reserved.
  *
  *  This file is part of CommandStation-EX
  *
@@ -60,6 +60,7 @@ public:
   static void loop();
   static void shareNodesToCS();
   static void setRow(int16_t displayNo,int16_t row, const char * text);
+  int16_t getDisplayNo() { return _displayNo; }
   
 
 protected:

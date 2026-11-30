@@ -1,6 +1,6 @@
 /*
  *  © 2026, Paul M. Antoine
- *  © 2021, Chris Harlow, Neil McKechnie. All rights reserved.
+ *  © 2021,2026 Chris Harlow, Neil McKechnie. All rights reserved.
  *
  *  This file is part of CommandStation-EX
  *
@@ -22,22 +22,20 @@
 // using LCD_Implementation.h
 
 /* The strategy for drawing the screen is as follows.
- *  1) There are up to eight rows of text to be displayed.
+ *  1) There are a variable number of rows of text to be displayed.
  *  2) Blank rows of text are ignored.
- *  3) If there are more non-blank rows than screen lines,
+ *  3) If there are less non-blank rows than screen lines,
  *     then all of the rows are displayed, with the rest of the
  *     screen being blank.
- *  4) If there are fewer non-blank rows than screen lines,
+ *  4) If there are more non-blank rows than screen lines,
  *     then a scrolling strategy is adopted so that, on each screen
  *     refresh, a different subset of the rows is presented.
- *  5) On each entry into loop2(), a single operation is sent to the 
- *     screen; this may be a position command or a character for
- *     display.  This spreads the onerous work of updating the screen
+ *  5) On each entry into loop2(), a single character is sent to the 
+ *     screenThis spreads the onerous work of updating the screen
  *     and ensures that other loop() functions in the application are
- *     not held up significantly.  The exception to this is when 
- *     the loop2() function is called with force=true, where 
- *     a screen update is executed to completion.  This is normally
- *     only done during start-up.
+ *     not held up significantly.
+ * 
+ *  TODO: Implement scroll mode selection.
  *  The scroll mode is selected by defining SCROLLMODE as 0, 1 or 2
  *  in the config.h.
  *  #define SCROLLMODE 0 is scroll continuous (fill screen if poss),
@@ -75,15 +73,25 @@ void Display::setRow(int16_t displayNo,int16_t row, const char * text) {
 void Display::setRow(int16_t rowNumber, const char * text) {
       auto r=row[rowNumber];
       if (!r) {
+        if (text[0] == '\0') return; // Don't create a row for empty text
         r = new DisplayRow();
         row[rowNumber] = r;
       }
+      
+      if (text[0]=='\0' && r->buffer[0] == '\0') return; // Don't update if both are empty
+
+      // this row may affect other rows scrolling if it changes to/from empty
+      bool mayChangeScroll= (r->buffer[0] == '\0' && text[0] != '\0') 
+                         || (r->buffer[0] != '\0' && text[0] == '\0');
+
+      
       r->setRow(text,_deviceDriver->getNumCols());
+      r->renderedInSlot=-1; // this row always needs re-rendering
 
       // kill slot rendering for all rows, as this may have chenged the scroll state
-      for (int i = 0; i < MAX_CHARACTER_ROWS; i++) {
-        if (row[i])row[i]->renderedInSlot = -1;
-      }
+      if (mayChangeScroll)
+        for (int i = 0; i < MAX_CHARACTER_ROWS; i++)
+          if (row[i]) row[i]->renderedInSlot = -1;
     }
 
 void DisplayRow::setRow(const char * text, int16_t driverWidth) {
@@ -163,6 +171,8 @@ void Display::tick() {
 void DisplayRow::tick(int16_t width) {
   if (displayableCharacterCount > width) {
     tickerIndent--;
+    // when the entire text has scrolled of the left side, 
+    // reset the ticker indent to start scrolling from the right side again
     if (tickerIndent <= - displayableCharacterCount) tickerIndent = width;
     renderedInSlot = -1; 
   }
@@ -200,10 +210,12 @@ void Display::loop2() {
       }
       r->renderedInSlot = slot;
       setBufferPointer(r->buffer, r->tickerIndent);
+      // DIAG(F("Display::render s=%d r=%d"), slot, rowCurrent);
       return; // found a non-blank row, exit loop
     }
   }
   // no non-blank rows found
+  // TODO find a way to avout writing all those blanks if slot is already empty
   setBufferPointer("",0);  // loop continues in next slot
   return;
 }
@@ -281,11 +293,15 @@ uint16_t Display::_convertRGBtoRGB565(int32_t rgb888) {
 int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t indent) {
 
   // this function emits a buffer to the display but only emits a single driver 
-  // write charactercall before returning. (so ease loop() time).
+  // write character call before returning. (so ease loop() time).
 
   // position indicates the starting position in the buffer to emit from.
   // so first call for a buffer should be at position 0... 
-  // returns position for next call or -1 for end of buffer
+  // returns position for next call or -1 for end of buffer (or width of display reached)
+
+  // The indent is the number of spaces to insert before the actual buffer content.
+  // Positive indent adds spaces, negative indent skips characters in the buffer.
+  // this allows for tickertape style scrolling of text across the display.
 
   const int32_t defaultForeground = 0xFFFFFF; // default foreground colour white
   const int32_t defaultBackground = 0x000000; // default background colour black
@@ -310,13 +326,17 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
   if  (position==0) {
 
     if (emitColumnCount<indent) {
+      // write blanks until we reach the indent or the end of the display width
+      // ie.. ticker text appearing from right side of display 
       _deviceDriver->writeNative(' ');
       emitColumnCount++;
       if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
-      return 0;
+      return 0; // continue emitting from the same buffer position next time
     }
 
     if (indent < 0) {
+      // we must ignore the first -indent output characters in the buffer
+      // ie, ticker text already partially scrolled off the left of the display
       emitColumnCount= indent; // skip negative indent characters
     }
   }
@@ -327,6 +347,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
   for (; ; position++) {
     char c = buffer[position];
     if (!c) {
+        // buffer shorter than display, fill remaining columns with blanks or horizontal line
         _deviceDriver->writeNative(emitHorizontalLine ? 0xc4 : ' ');
         emitColumnCount++;
         if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
@@ -336,22 +357,21 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
     switch (emitState) {
       case NORMAL:
         if (c == '`') { // Escape character
-          // DIAG(F("emitBuffer: found escape character at position %d"), position);
           emitState = START_ESCAPE;
           continue;
         } 
-        // non escape char, write to driver directly
+        // non escape char, write to driver directly unless this char is 
+        // tickertaped off the left side of the display
         if (emitColumnCount>=0) _deviceDriver->writeNative(c);
         emitColumnCount++;
         if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
-        return position+1; // return next position for caller to continue from
+        return position+1; // return next bufferposition for caller to continue from
         break;
 
       case START_ESCAPE:
         
         if (c == '`') {
           // Found end of escape pattern
-          // DIAG(F("emitBuffer: end of escape pattern at position %d"), position);
           emitState = NORMAL;
           continue;
         }
@@ -377,39 +397,31 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
           continue;
         }
         
-        // DIAG(F("emitBuffer: ignoring char '%c' inside escape at position %d"), c, position);
         // other chars inside escape are ignored for now
         break;
 
       case BUILD_FOREGROUND:
+      case BUILD_BACKGROUND:
         { 
           auto hex4 = unhex(c);
           if (hex4 <= 0x0f) {
             colour = (colour << 4) | hex4;
             continue;
           }
-          // found end of colour sequence (note unchanged colour reverts to default)
-          if (colour==colourUnchanged) colour=defaultForeground; // revert to default if unchanged
-          _deviceDriver->writeForegroundColour(_convertRGBtoRGB565(colour)); // tell driver foreground colour
+          // end of colour detected at first non-hex character
+          if (emitState == BUILD_FOREGROUND) {
+            if (colour==colourUnchanged) colour=defaultForeground; // revert to default if unchanged
+            _deviceDriver->writeForegroundColour(_convertRGBtoRGB565(colour)); // tell driver foreground colour
+          }
+          else {
+            if (colour==colourUnchanged) colour=defaultBackground; // revert to default if unchanged
+            _deviceDriver->writeBackgroundColour(_convertRGBtoRGB565(colour)); // tell driver background colour
+          }
+          
           emitState = START_ESCAPE;
           position--; // check again from same place
         }
        break;
-       
-      case BUILD_BACKGROUND:
-        {
-          auto hex4 = unhex(c);
-          if (hex4 <= 0x0f) {
-            colour = (colour << 4) | hex4;
-            continue;
-          }
-          // found end of background sequence (note unchanged colour reverts to default)
-          if (colour==colourUnchanged) colour=defaultBackground; // revert to default if unchanged
-          _deviceDriver->writeBackgroundColour(_convertRGBtoRGB565(colour)); // tell driver background colour
-          emitState = START_ESCAPE;
-          position--; // check again from same place
-        }
-        break;
     }
   }
 }

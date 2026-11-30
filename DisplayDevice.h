@@ -1,6 +1,6 @@
 /*
  *  © 2021 Neil McKechnie
- *  © 2021 Chris Harlow
+ *  © 2021,2026 Chris Harlow
  *  All rights reserved.
  *
  *  This file is part of CommandStation-EX
@@ -22,6 +22,10 @@
 #define DisplayDevice_h
 
 #include <Arduino.h>
+
+
+// Hardware drivers that drive displays (LCD, OLED etc) implement this intertface. 
+// They provide the low-level operations for clearing the display, setting the cursor position, writing characters, and optionally handling formatting like colours and underlines.
 
 class DisplayDevice {
 public:

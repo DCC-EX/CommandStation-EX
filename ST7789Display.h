@@ -36,6 +36,20 @@
 
 class ST7789Display : public DisplayDevice {
 public:
+  
+  // create functions for initializing through the HAL(ST7789,... )
+  static void create(int8_t cs, int8_t dc, int8_t rst,
+                     uint16_t width, uint16_t height,
+                     uint8_t rotation = 0, uint8_t textSize = 2,
+                     int8_t backlightPin = -1,
+                     uint8_t backlightActiveLevel = HIGH);
+  
+  static void create(uint8_t displayNo, int8_t cs, int8_t dc, int8_t rst,
+                     uint16_t width, uint16_t height,
+                     uint8_t rotation, uint8_t textSize,
+                     int8_t backlightPin,
+                     uint8_t backlightActiveLevel);
+  
   ST7789Display(int8_t cs, int8_t dc, int8_t rst,
                 uint16_t width, uint16_t height,
                 uint8_t rotation = 0, uint8_t textSize = 2,

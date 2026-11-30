@@ -1,5 +1,6 @@
 /*
  *  © 2026, Paul Antoine
+ *  © 2026, Chris Harlow
  *  All rights reserved.
  *
  *  This file is part of CommandStation-EX
@@ -26,6 +27,30 @@
 #include "DIAG.h"
 #include <stdlib.h>
 #include <string.h>
+public:
+  // Create calls are there for HAL(ST7789,...) compatibility 
+
+  static void ST7789Display::create(int8_t cs, int8_t dc, int8_t rst,
+                     uint16_t width, uint16_t height,
+                     uint8_t rotation = 0, uint8_t textSize = 2,
+                     int8_t backlightPin = -1,
+                     uint8_t backlightActiveLevel = HIGH) {
+    create(0, cs, dc, rst, width, height, rotation, textSize,
+           backlightPin, backlightActiveLevel);
+  }
+
+  static void ST7789Display::create(uint8_t displayNo, int8_t cs, int8_t dc, int8_t rst,
+                     uint16_t width, uint16_t height,
+                     uint8_t rotation, uint8_t textSize,
+                     int8_t backlightPin,
+                     uint8_t backlightActiveLevel) {
+    DisplayInterface *display = new Display(
+      new ST7789Display(cs, dc, rst, width, height, rotation, textSize,
+                        backlightPin, backlightActiveLevel),
+      displayNo);
+     display->begin();
+  }
+
 
 ST7789Display::ST7789Display(int8_t cs, int8_t dc, int8_t rst,
                              uint16_t width, uint16_t height,

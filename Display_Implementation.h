@@ -1,6 +1,7 @@
 /*
  *  © 2026, Paul M. Antoine
- *  © 2021, Chris Harlow, Neil McKechnie. All rights reserved.
+ *  © 2021-2026, Chris Harlow, 
+ *  © 2021 Neil McKechnie. All rights reserved.
  *  
  *  This file is part of CommandStation-EX
  *
@@ -28,22 +29,15 @@
 
 #ifndef DISPLAY_IMPLEMENTATION_H
 #define DISPLAY_IMPLEMENTATION_H
-  
-
-// This file implements a setup for screens in config.h defines.
-// This method is deprecated.. displays are best setup with HAL statements 
-// in EXRAIL.
-// This file creates a setupDisplaysFromOldStyleDefines() function for use by the .ino
-// It is not designed to be used anywhere else.
-// Multiple screens may be set up as display 0 if you choose, they will be
-// kept in sync but may have very different hardware characteristics.
-  
+    
 #if defined(OLED_DRIVER)
-    #include "SSD1306Ascii.h"
+  #include "IO_HALDisplay.h"
+  #include "SSD1306Ascii.h"
 #endif    
   
 #if defined(LCD_DRIVER)
-   #include "LiquidCrystal_I2C.h"
+  #include "IO_HALDisplay.h"
+  #include "LiquidCrystal_I2C.h"
 #endif
 
 #if defined(ST7789_DRIVER)
@@ -53,15 +47,15 @@
 void setupDisplaysFromOldStyleDefines() {
 
 #if defined(OLED_DRIVER)
-    new Display(new SSD1306AsciiWire(OLED_DRIVER),0);
+    HALDisplay<SSD1306AsciiWire>::create(0,OLED_DRIVER);
 #endif    
   
 #if defined(LCD_DRIVER)
-    new Display(new LiquidCrystal_I2C(LCD_DRIVER),0);
+    HALDisplay<LiquidCrystal_I2C>::create(0,LCD_DRIVER);
 #endif
 
 #if defined(ST7789_DRIVER)
-   new Display(new ST7789Display(ST7789_DRIVER),0);
+   ST7789Display::create(0,ST7789_DRIVER);
 #endif
 }
 #endif // DISPLAY_IMPLEMENTATION_H
