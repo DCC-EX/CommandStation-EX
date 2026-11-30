@@ -75,16 +75,16 @@ void StringFormatter::lcd4(byte display, byte row,const char * input,bool tellNo
         input);
   // We share display updates with all nodes but NOT screen 0 as 
   // this display would normally be for local node-specific information such as IP address etc.
+  if (tellNodes && display!=0) NodeManager::cast(F("<@ %d %d \"%s\">"), display, row,input);
+  
   // If the user has told us that this node wants its screen 0 to
   // be rendered by other nodes, we must give it a unique non-zero
   // display number that other nodes can render without conflicting with other nodes using screen 0.  
   // This is done by setting the alternativeScreen0 variable to a non-zero value. 
-  if (display==0) {
-    row+=alternativeScreen0RowOffset;
-    display=alternativeScreen0; // for node screen sharing
+  if (display==0 && alternativeScreen0!=0) {
+    // recursive to one level with the alternative screen 0 display number
+    lcd4(alternativeScreen0, row + alternativeScreen0RowOffset, input, tellNodes); 
    }
-  if (tellNodes && display!=0) NodeManager::cast(F("<@ %d %d \"%s\">"), display, row,
-        input);
 }
 
 void StringFormatter::send(Print * stream, const FSH* input...) {
