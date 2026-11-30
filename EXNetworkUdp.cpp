@@ -21,7 +21,12 @@ public:
 
 namespace {
 constexpr size_t UDP_BATCH_MAX_SIZE = 1460;
+#ifdef ARDUINO_ARCH_ESP32
+constexpr size_t UDP_RECYCLE_KEEP_IDLE = 16;
+#else
 constexpr size_t UDP_RECYCLE_KEEP_IDLE = 4;
+#endif
+
 
 struct PooledUdpPacket {
   EXNetworkUdpPacket packet;

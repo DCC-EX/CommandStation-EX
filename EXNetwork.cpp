@@ -266,9 +266,9 @@ EXNetworkClient EXNetwork::acceptWebInput() {
 
 
 // called once per loop to process one pending UDP input or output packet.
-void EXNetwork::processOneUdpPacket() {
+bool EXNetwork::processOneUdpPacket() {
   EXNetworkUdpPacket *packet = EXNetworkUdp::getPendingPacket();
-  if (!packet) return;
+  if (!packet) return false;
 
   if (!packet->incoming) {
     if (Diag::WIFI || Diag::ETHERNET)
@@ -279,27 +279,27 @@ void EXNetwork::processOneUdpPacket() {
     } else if (Diag::NODE && packet->port == NODE_PORT) {
       DIAG(F("Node out: %s"), packet->data);
     }
-    return;
+    return true;
   }
 
   // handle incoming packets from other devices only
-  if (packet->remoteIP == myipaddress) return;
+  if (packet->remoteIP == myipaddress) return true;
 
   if (Diag::WIFI || Diag::ETHERNET)
     DIAG(F("UDP in from %s to local port %d: %e"), packet->remoteIP.toString().c_str(),
          packet->port, reinterpret_cast<char *>(packet->data));
 
   // Pass node traffic to NodeManager
-  if ( packet->port == NODE_PORT) {
+  if (packet->port == NODE_PORT) {
     NodeManager::parse(packet->data);
-    return;
+    return true;
   }
- 
+
   // detect UDP throttles that can't listen to the UDP broadcast and remember them for unicast responses
   if (packet->length >= 3 && packet->data[0] == '<' && packet->data[1] == '#' && packet->data[2] == '>') {
     rememberUdpDiscoveryClient(packet->remoteIP);
   }
- 
+
   // process command collecting results in a buffer
   const uint32_t generation = udpGeneration;
   StringBuffer response(UDP_RESPONSE_MAX);
@@ -309,6 +309,7 @@ void EXNetwork::processOneUdpPacket() {
                (const byte *)response.getString(), response.getLength())) {
     DIAG(F("UDP response queue failed to %s"), packet->remoteIP.toString().c_str());
   }
+  return true;
 }
 
 void EXNetwork::loop() {
@@ -378,8 +379,11 @@ void EXNetwork::loop() {
       }
     }
   }
-  // process just one input or output udp packet per loop()
-  EXNetwork::processOneUdpPacket();
+
+  // Drain up to 8 queued UDP packets per loop so multi-node bursts don't pile up in RAM
+  for (uint8_t udpBurst = 0; udpBurst < 8; ++udpBurst) {
+    if (!EXNetwork::processOneUdpPacket()) break;
+  }
 
   // Process outbound WiThrottle / WebSocket ring buffer
   WiThrottle::loop(outboundRing); // withrottle may need to broadcast changes 

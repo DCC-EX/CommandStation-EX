@@ -328,6 +328,7 @@ The configuration file for DCC-EX Command Station
 //
 // If Ethernet is enabled, ESP32 always probes for a W5500 before starting WiFi. These are the pins
 // which have been tested for the EX-CSB1 wiring and can be overridden for other ESP32/W5500 boards.
+// The W5500 has no factory MAC; the ESP32's Ethernet MAC is programmed into it at startup.
 // Nucleo-F4 - W5500 RST pin can be wired to NRST pin.
 //   
 //           this information is very preliminary

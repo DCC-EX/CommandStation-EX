@@ -85,6 +85,70 @@ bool EthernetInterface::transmitUDP(const IPAddress &ip, uint16_t port,
   return udpTx.endPacket();
 }
 
+#if defined(ETHERNET_CS_PIN)
+static void sendW5500IgmpReport(const IPAddress &multicastIP) {
+  // Find a free W5500 hardware socket for a one-shot IPRAW (proto 2 = IGMP) packet
+  uint8_t rawSock = MAX_SOCK_NUM;
+  SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+  for (uint8_t s = 0; s < MAX_SOCK_NUM; s++) {
+    if (W5100.readSnSR(s) == SnSR::CLOSED) {
+      rawSock = s;
+      break;
+    }
+  }
+  if (rawSock >= MAX_SOCK_NUM) {
+    SPI.endTransaction();
+    return;
+  }
+
+  // Build 8-byte IGMPv2 Membership Report (Type 0x16, Max Resp Time 0x00, Checksum, Group IP)
+  uint8_t igmp[8] = {
+    0x16, 0x00, 0x00, 0x00,
+    multicastIP[0], multicastIP[1], multicastIP[2], multicastIP[3]
+  };
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; i += 2) {
+    sum += (uint16_t(igmp[i]) << 8) | igmp[i + 1];
+  }
+  while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
+  uint16_t csum = ~static_cast<uint16_t>(sum);
+  igmp[2] = static_cast<uint8_t>(csum >> 8);
+  igmp[3] = static_cast<uint8_t>(csum & 0xFF);
+
+  uint8_t ipBuf[4] = {multicastIP[0], multicastIP[1], multicastIP[2], multicastIP[3]};
+  W5100.writeSnMR(rawSock, 0x03);     // SnMR::IPRAW
+  W5100.writeSnPROTO(rawSock, 2);     // IP Protocol 2 = IGMP
+  W5100.writeSnDIPR(rawSock, ipBuf);  // Destination IP = Multicast Group
+  W5100.writeSnIR(rawSock, 0xFF);
+  W5100.execCmdSn(rawSock, Sock_OPEN);
+
+  if (W5100.readSnSR(rawSock) == 0x32) {  // SnSR::IPRAW (0x32)
+    // Write the 8-byte IGMPv2 report into the W5500 socket TX ring buffer
+    // (wrapping around the buffer boundary if needed) and advance SnTX_WR.
+    uint16_t ptr = W5100.readSnTX_WR(rawSock);
+    uint16_t offset = ptr & W5100.SMASK;
+    uint16_t dstAddr = offset + W5100.SBASE(rawSock);
+    if (W5100.hasOffsetAddressMapping() || offset + sizeof(igmp) <= W5100.SSIZE) {
+      W5100.write(dstAddr, igmp, sizeof(igmp));
+    } else {
+      uint16_t firstPart = W5100.SSIZE - offset;
+      W5100.write(dstAddr, igmp, firstPart);
+      W5100.write(W5100.SBASE(rawSock), igmp + firstPart, sizeof(igmp) - firstPart);
+    }
+    W5100.writeSnTX_WR(rawSock, ptr + sizeof(igmp));
+    W5100.execCmdSn(rawSock, Sock_SEND);
+    uint32_t startUs = micros();
+    while ((W5100.readSnIR(rawSock) & SnIR::SEND_OK) != SnIR::SEND_OK) {
+      if ((W5100.readSnIR(rawSock) & SnIR::TIMEOUT) || micros() - startUs >= 5000UL) break;
+    }
+    W5100.writeSnIR(rawSock, SnIR::SEND_OK | SnIR::TIMEOUT);
+  }
+
+  W5100.execCmdSn(rawSock, Sock_CLOSE);
+  SPI.endTransaction();
+}
+#endif
+
 static bool bindW5500Multicast(EthernetUDP &udp, const IPAddress &multicastIP, uint16_t port) {
   if (udp.beginMulticast(multicastIP, port)) return true;
 #if defined(ETHERNET_CS_PIN)
@@ -99,6 +163,7 @@ static bool bindW5500Multicast(EthernetUDP &udp, const IPAddress &multicastIP, u
       W5100.writeSnDIPR(sock, ipBuf);
       W5100.writeSnDPORT(sock, port);
       SPI.endTransaction();
+      sendW5500IgmpReport(multicastIP);
       return true;
     }
   }
@@ -162,8 +227,7 @@ bool EthernetInterface::receiveUDPPacket() {
     DIAG(F("IGMP Refresh"));
     for (auto &listener : udpListeners) {
       if (!listener.port) continue;
-      listener.udp.stop();
-      bindW5500Multicast(listener.udp, listener.group, listener.port);
+      sendW5500IgmpReport(listener.group);
     }
   }
 #endif
@@ -391,6 +455,17 @@ void EthernetInterface::loop()
 #include <esp_system.h>
 #endif
 
+static bool getEthernetMacAddress(byte mac[6]) { 
+  const esp_err_t error = esp_read_mac(mac, ESP_MAC_ETH); 
+  if (error != ESP_OK) { 
+    DIAG(F("Ethernet: failed to obtain MAC address: %d"), error); 
+    return false; 
+  } 
+  mac[0] = (mac[0] & 0xFE) | 0x02;  // Locally administered unicast 
+  mac[5] ^= 0x01; 
+  return true; 
+} 
+
 // No default pins - define ETHERNET_PINS or individual SPI pins. see EthernetPins.h
 
 EthernetUDP udpMdns;
@@ -466,7 +541,9 @@ bool EthernetInterface::setup()
 
   DIAG(F("Ethernet: Link Found"));
   byte mac[6];
-  DCCTimer::getSimulatedMacAddress(mac);
+  if (!getEthernetMacAddress(mac)) return false; 
+  DIAG(F("Ethernet MAC Address: %02X:%02X:%02X:%02X:%02X:%02X"),
+       mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
   #ifdef IP_ADDRESS
     static IPAddress myIP(IP_ADDRESS);
@@ -564,7 +641,7 @@ void EthernetInterface::loop()
   if (!connected) {
     if (Ethernet.linkStatus() == LinkON) {
       byte mac[6];
-      DCCTimer::getSimulatedMacAddress(mac);
+      if (!getEthernetMacAddress(mac)) return;
 #ifdef IP_ADDRESS
       static IPAddress myIP(IP_ADDRESS);
       Ethernet.begin(mac, myIP);
