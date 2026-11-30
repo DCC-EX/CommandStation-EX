@@ -118,6 +118,7 @@ Display::Display(DisplayDevice *deviceDriver, uint8_t displayNo) {
     setRow(0,"DCC-EX v" VERSION );
     setRow(1,"Lic GPLv3");
   }
+  DIAG("Display initialized: d=%d w=%d", displayNo, _deviceDriver->getNumCols());
 }
 
 void Display::shareNodesToCS() {

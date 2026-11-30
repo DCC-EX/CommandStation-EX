@@ -186,7 +186,6 @@ function OLED(screenNum, row, text) {
         
         // Calculate vertical offset based on screen number and previously positioned screens
         let topOffset = rect.top - parentRect.top;
-        let screenIndex = 0;
         for (const [num, screen] of oledScreens) {
           if (num < screenNum) {
             topOffset += screen.wrapper.offsetHeight + 10; // Add height of previous screen + gap
@@ -209,7 +208,8 @@ function OLED(screenNum, row, text) {
       frame: frame,
       contentDiv: contentDiv,
       wrapper: wrapper,
-      rows: new Map()
+      rows: new Map(),
+      updatePosition: null  // Will be set after storing in map
     });
   }
   
@@ -236,9 +236,36 @@ function OLED(screenNum, row, text) {
   // Hide frame if no rows
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';
   
+  // Recalculate positions of all screens after content changes
+  recalculateAllPositions();
+  
   // Sync all screen widths to match the widest one
   syncOLEDWidths();
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';
+}
+
+// Recalculate positions of all OLED screens
+function recalculateAllPositions() {
+  const logEl = document.getElementById('log');
+  if (!logEl) return;
+  
+  const rect = logEl.getBoundingClientRect();
+  const parentRect = logEl.parentNode.getBoundingClientRect();
+  
+  // Sort screens by screen number
+  const sortedScreens = Array.from(oledScreens.entries()).sort((a, b) => a[0] - b[0]);
+  
+  let topOffset = rect.top - parentRect.top;
+  for (const [screenNum, screen] of sortedScreens) {
+    screen.wrapper.style.top = topOffset + 'px';
+    screen.wrapper.style.right = '30px';
+    screen.wrapper.style.width = 'auto';
+    screen.wrapper.style.height = 'auto';
+    screen.frame.style.maxHeight = (rect.height - topOffset + (rect.top - parentRect.top)) + 'px';
+    screen.frame.style.overflowY = 'auto';
+    
+    topOffset += screen.wrapper.offsetHeight + 10; // Add height + gap for next screen
+  }
 }
 
 async function tick(){
