@@ -56,7 +56,10 @@ class SSD1306AsciiWire : public DisplayDevice {
   size_t writeNative(uint8_t c) override;
 
   bool isBusy() override { return requestBlock.isBusy(); }
-  uint16_t getNumCols() { return m_charsPerRow; }
+  uint16_t getNumCols() { 
+    // Realistic number of columns that can be displayed
+    return m_charsPerRow-1;
+  }
   uint16_t getNumRows() { return m_charsPerColumn; }
 
  private:

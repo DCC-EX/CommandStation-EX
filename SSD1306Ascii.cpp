@@ -154,7 +154,7 @@ SSD1306AsciiWire::SSD1306AsciiWire(I2CAddress address, int width, int height) {
   m_displayHeight = height;
   // Set size in characters
   m_charsPerColumn = m_displayHeight / fontHeight;
-  m_charsPerRow = (m_displayWidth+fontWidth-1) / fontWidth; // Round up
+  m_charsPerRow = m_displayWidth / fontWidth; // Round down!
 }
 
 bool SSD1306AsciiWire::begin() {
