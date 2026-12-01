@@ -24,31 +24,24 @@
 #if defined(ST7789_DRIVER) || (__has_include(<Adafruit_GFX.h>) && __has_include(<Adafruit_ST7789.h>))
 
 #include "ST7789Display.h"
+#include "Display.h"
 #include "DIAG.h"
 #include <stdlib.h>
 #include <string.h>
-public:
+
   // Create calls are there for HAL(ST7789,...) compatibility 
 
-  static void ST7789Display::create(int8_t cs, int8_t dc, int8_t rst,
-                     uint16_t width, uint16_t height,
-                     uint8_t rotation = 0, uint8_t textSize = 2,
-                     int8_t backlightPin = -1,
-                     uint8_t backlightActiveLevel = HIGH) {
-    create(0, cs, dc, rst, width, height, rotation, textSize,
-           backlightPin, backlightActiveLevel);
-  }
 
-  static void ST7789Display::create(uint8_t displayNo, int8_t cs, int8_t dc, int8_t rst,
+  void ST7789Display::create(uint8_t displayNo, int8_t cs, int8_t dc, int8_t rst,
                      uint16_t width, uint16_t height,
                      uint8_t rotation, uint8_t textSize,
                      int8_t backlightPin,
                      uint8_t backlightActiveLevel) {
-    DisplayInterface *display = new Display(
-      new ST7789Display(cs, dc, rst, width, height, rotation, textSize,
-                        backlightPin, backlightActiveLevel),
-      displayNo);
-     display->begin();
+    auto driver= new ST7789Display(cs, dc, rst, width, height, rotation, textSize,
+                                    backlightPin, backlightActiveLevel);                 
+     driver->begin();
+     new Display(driver, displayNo);
+    
   }
 
 
@@ -114,6 +107,11 @@ void ST7789Display::setRowNative(uint8_t line) {
   _col = 0;
   uint16_t y = _row * cellHeight();
   _display.setCursor(0, y);
+  // reset colour to default 
+  _textWriteColour = _textColour;
+  _backgroundWriteColour = _backgroundColour;
+  _display.setTextColor(_textWriteColour, _backgroundWriteColour);
+
 }
 
 size_t ST7789Display::writeNative(uint8_t c) {
@@ -217,6 +215,23 @@ void ST7789Display::resetCellCache() {
     _cacheSize = cacheSize;
   }
   memset(_cellCache, ' ', _cacheSize);
+}
+
+
+// implement formatting calls from DisplayDevice interface
+void ST7789Display::writeForegroundColour(uint16_t rgb565)  {
+  _textWriteColour = rgb565;
+  _display.setTextColor(_textWriteColour, _backgroundWriteColour);
+} 
+
+void ST7789Display::writeBackgroundColour(uint16_t rgb565) {
+  _backgroundWriteColour = rgb565;
+  _display.setTextColor(_textWriteColour, _backgroundWriteColour);  
+}
+
+void ST7789Display::writeUnderline(bool underline) {
+  // Not yet supported on this displa
+  (void) underline;
 }
 
 #endif // ST7789_DRIVER or Adafruit ST7789 library available

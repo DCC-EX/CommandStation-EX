@@ -38,11 +38,15 @@ class ST7789Display : public DisplayDevice {
 public:
   
   // create functions for initializing through the HAL(ST7789,... )
+  
   static void create(int8_t cs, int8_t dc, int8_t rst,
                      uint16_t width, uint16_t height,
-                     uint8_t rotation = 0, uint8_t textSize = 2,
-                     int8_t backlightPin = -1,
-                     uint8_t backlightActiveLevel = HIGH);
+                     uint8_t rotation, uint8_t textSize,
+                     int8_t backlightPin,
+                     uint8_t backlightActiveLevel) {
+                      create(0, cs, dc, rst, width, height, rotation, textSize,
+                             backlightPin, backlightActiveLevel);
+                     }
   
   static void create(uint8_t displayNo, int8_t cs, int8_t dc, int8_t rst,
                      uint16_t width, uint16_t height,
@@ -62,6 +66,9 @@ public:
   void clearNative() override;
   void setRowNative(uint8_t line) override;
   size_t writeNative(uint8_t c) override;
+  void writeForegroundColour(uint16_t rgb565) override;
+  void writeBackgroundColour(uint16_t rgb565) override;
+  void writeUnderline(bool underline) override;
   bool isBusy() override;
   uint16_t getNumCols() override;
   uint16_t getNumRows() override;
@@ -88,6 +95,10 @@ private:
   char *_cellCache = NULL;
   uint16_t _cacheSize = 0;
   bool _begun = false;
+
+  // running colours through for text and background write operations
+  uint16_t _textWriteColour;
+  uint16_t _backgroundWriteColour;
 };
 
 #endif // ST7789_DRIVER or Adafruit ST7789 library available
