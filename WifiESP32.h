@@ -35,7 +35,7 @@ public:
   static bool setup();
   static void loop();
   static bool isUp() { return wifiUp; }
-  static IPAddress getIPAddress() { return WiFi.localIP(); }
+  static IPAddress getIPAddress();
   static void setupMDNS();
   static void addService(const char *name, const char *proto, uint16_t port);
   static void addServiceTxt(const char *name, const char *proto, const char *key, const char *value);

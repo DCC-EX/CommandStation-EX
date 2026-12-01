@@ -86,6 +86,10 @@ void feedTheDog0(){
 #endif
 
 static bool APmode = false;
+IPAddress WifiESP::getIPAddress() {
+  return APmode ? WiFi.softAPIP() : WiFi.localIP();
+}
+
 bool WifiESP::wifiUp = false;
 struct UdpListener {
   udp_pcb *pcb;
