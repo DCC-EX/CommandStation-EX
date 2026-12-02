@@ -117,6 +117,20 @@ function OLED(screenNum, row, text) {
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';
 }
 
+function formatLogChunkWithWallClock(text, nowMsHeader, fetchEpochMs) {
+  if (nowMsHeader === null) return text;
+  const nowMod = parseInt(nowMsHeader, 10) % 100000000;
+  if (Number.isNaN(nowMod)) return text;
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return text.replace(/^\[(\d{5,8})\]/gm, (_, msStr) => {
+    let delta = nowMod - parseInt(msStr, 10);
+    if (delta < 0) delta += 100000000;
+    const d = new Date(fetchEpochMs - delta);
+    return `[${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}]`;
+  });
+}
+
+let pendingLine = '';
 async function tick(){
 try{
 if(!paused && logEl.selectionStart===logEl.selectionEnd){
@@ -130,17 +144,24 @@ if(!paused && logEl.selectionStart===logEl.selectionEnd){
   const r=await fetch(uri,{cache:'no-store'});
   if(r.ok){
     const t=await r.text();
+    const nowMs=r.headers.get('X-Now-Ms');
+    const fetchEpochMs=Date.now();
     const nxt=r.headers.get('X-Next-Seq');
     if(nxt !== null) {
-        const nextSeq = parseInt(nxt,10);
-        if(nextSeq < seq) buf += '\n- - - - -  Reset  - - - - -\n';
-        seq = nextSeq;
+			const nextSeq = parseInt(nxt,10);
+				if(nextSeq < seq) {
+					pendingLine = '';
+					buf += '\n- - - - - Reset - - - - -\n';
+				}
+      seq = nextSeq;
       }
     if(t && t.length){
-      buf+=t;
-      
+			const combined = pendingLine + t;
+			const lastNl = combined.lastIndexOf('\n');
+			pendingLine = lastNl >= 0 ? combined.slice(lastNl + 1) : combined;
+			const completeText = lastNl >= 0 ? combined.slice(0, lastNl + 1) : '';
       // Scan for <@ lines and call OLED function
-      const lines=t.split('\n');
+      const lines=completeText.split('\n');
       for(const line of lines){
         if(line.includes('<@')){
           const match=line.match(/\[\d+\]<@\s+(\d+)\s+(\d+)\s+"(.*)"/);
@@ -149,7 +170,8 @@ if(!paused && logEl.selectionStart===logEl.selectionEnd){
           }
         }
       }
-      
+
+      if (completeText) buf+=formatLogChunkWithWallClock(completeText, nowMs, fetchEpochMs);
       logEl.value=applyFilter(buf);
       if(followCb.checked&&!userScrolled) logEl.scrollTop=logEl.scrollHeight;
     }

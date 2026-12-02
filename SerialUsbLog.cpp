@@ -203,6 +203,9 @@ size_t SerialUsbLog::write(uint8_t b) {
   if (_timestampPending) {
     auto timestamp = millis();
     shoveToBuffer('[');
+    shoveToBuffer((timestamp / 10000000) % 10 + '0');
+    shoveToBuffer((timestamp / 1000000) % 10 + '0');
+    shoveToBuffer((timestamp / 100000) % 10 + '0');
     shoveToBuffer((timestamp / 10000) % 10 + '0');
     shoveToBuffer((timestamp /  1000) % 10 + '0');
     shoveToBuffer((timestamp /   100) % 10 + '0');
@@ -447,10 +450,10 @@ void SerialUsbLog::loop() {
       body.toCharArray(changes, sizeof(changes));
       NVSTable::applyChanges(changes,false);
     }
-    client.print(
+		client.print(
       "HTTP/1.1 200 OK\r\n"
-      "Content-Type: text/plain; charset=utf-8\r\n"
-      "Cache-Control: no-store\r\n"
+				"Content-Type: text/plain; charset=utf-8\r\n"
+				"Cache-Control: no-store\r\n"
       "Connection: close\r\n\r\n"
     );
     finishHttpClient(client);
@@ -503,19 +506,17 @@ void SerialUsbLog::loop() {
     uint32_t avail = writeSeq - start;
     if (avail > (uint32_t)chunk) avail = (uint32_t)chunk;
 
-		#if defined(ETHERNET_CS_PIN)
-			// For W5500 SPI Ethernet: scan backward from the end of the chunk to align
-			// the payload on the last complete newline (\n) without stalling on 1-line packets.
-			if (avail > 0) {
-				for (uint32_t i = avail; i > 0; i--) {
-					uint32_t pos = (start + i - 1) % (uint32_t)_bufferSize;
-					if (_buffer[pos] == '\n') {
-						avail = i;
-						break;
-					}
+		// Scan backward from the end of the chunk to align
+		// the payload on the last complete newline (\n) without stalling on 1-line packets.
+		if (avail > 0) {
+			for (uint32_t i = avail; i > 0; i--) {
+				uint32_t pos = (start + i - 1) % (uint32_t)_bufferSize;
+				if (_buffer[pos] == '\n') {
+					avail = i;
+					break;
 				}
 			}
-		#endif
+		}
 
     uint32_t next = start + avail;
 
@@ -524,7 +525,9 @@ void SerialUsbLog::loop() {
 				"Content-Type: text/plain; charset=utf-8\r\n"
 				"Cache-Control: no-store\r\n"
 				"Connection: close\r\n"
-				"X-Next-Seq: "));
+        "X-Now-Ms: "));
+    client.print(millis());
+    client.print(F("\r\nX-Next-Seq: "));
     client.print(next);
     client.print(F("\r\n\r\n"));
 
