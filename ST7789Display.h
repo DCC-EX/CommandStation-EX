@@ -1,5 +1,6 @@
 /*
  *  © 2026, Paul Antoine
+ *  © 2026, Chris Harlow
  *  All rights reserved.
  *
  *  This file is part of CommandStation-EX
@@ -65,7 +66,8 @@ public:
   bool begin() override;
   void clearNative() override;
   void setRowNative(uint8_t line) override;
-  size_t writeNative(uint8_t c) override;
+  size_t writeNativeText(const char * text, size_t length);
+  size_t writeNative(uint8_t c);
   void writeForegroundColour(uint16_t rgb565) override;
   void writeBackgroundColour(uint16_t rgb565) override;
   void writeUnderline(bool underline) override;

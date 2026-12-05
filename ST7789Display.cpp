@@ -114,6 +114,12 @@ void ST7789Display::setRowNative(uint8_t line) {
 
 }
 
+size_t ST7789Display::writeNativeText(const char * text, size_t length) {
+  for (auto i=0;i<length;i++)
+    writeNative(text[i]);
+  return length;
+}
+
 size_t ST7789Display::writeNative(uint8_t c) {
   uint16_t cols = getNumCols();
   if (!_begun || _col >= cols || _row >= getNumRows()) return 0;

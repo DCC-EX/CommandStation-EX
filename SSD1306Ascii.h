@@ -53,7 +53,12 @@ class SSD1306AsciiWire : public DisplayDevice {
   void setRowNative(byte line) override;
   
   // Write one character to OLED
-  size_t writeNative(uint8_t c) override;
+  size_t writeNativeText(const char * text, size_t length) {
+    for (auto i=0;i<length;i++)
+      writeNative(text[i]);
+    return length;
+  }
+  virtual size_t writeNative(uint8_t c);
 
   bool isBusy() override { return requestBlock.isBusy(); }
   uint16_t getNumCols() { 

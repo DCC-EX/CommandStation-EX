@@ -88,9 +88,9 @@ void Display::setRow(int16_t rowNumber, const char * text) {
       r->setRow(text,_deviceDriver->getNumCols());
       r->renderedInSlot=-1; // this row always needs re-rendering
 
-      // kill slot rendering for all rows, as this may have chenged the scroll state
+      // kill slot rendering for all following rows, as this may have chenged the scroll state
       if (mayChangeScroll)
-        for (int i = 0; i < MAX_CHARACTER_ROWS; i++)
+        for (int i = rowNumber; i < MAX_CHARACTER_ROWS; i++)
           if (row[i]) row[i]->renderedInSlot = -1;
     }
 
@@ -104,7 +104,7 @@ void DisplayRow::setRow(const char * text, int16_t driverWidth) {
 }
 
 // Constructor - allocates device driver.
-Display::Display(DisplayDevice *deviceDriver, uint8_t displayNo) {
+Display::Display(DisplayDevice *deviceDriver, uint16_t displayNo) {
   _deviceDriver = deviceDriver;
   // Get device dimensions in characters (e.g. 16x2).
   nextDisplay = firstDisplay;
@@ -198,7 +198,6 @@ void Display::loop2() {
     rowCurrent = -1;  // scroll mode TODO
   }
   
-  _deviceDriver->setRowNative(slot);  // Set position for display
     
   // find next non blank row to display
   for (rowCurrent = rowCurrent+1 ; rowCurrent < MAX_CHARACTER_ROWS ; rowCurrent++) {
@@ -211,13 +210,19 @@ void Display::loop2() {
       }
       r->renderedInSlot = slot;
       setBufferPointer(r->buffer, r->tickerIndent);
+       _deviceDriver->setRowNative(slot);  // Set position for display
       // DIAG(F("Display::render s=%d r=%d"), slot, rowCurrent);
       return; // found a non-blank row, exit loop
     }
   }
   // no non-blank rows found
-  // TODO find a way to avout writing all those blanks if slot is already empty
-  setBufferPointer("",0);  // loop continues in next slot
+  // clear any previously written slots beyond the current one
+  for (auto blankSlot=slot; blankSlot<firstTrailingBlankSlot && blankSlot < _deviceDriver->getNumRows(); blankSlot++) {
+    _deviceDriver->setRowNative(blankSlot);  // Set position for display
+  }
+  firstTrailingBlankSlot=slot;
+  setBufferPointer(nullptr,0);  // loop continues in next slot
+  slot=_deviceDriver->getNumRows();
   return;
 }
 
@@ -293,8 +298,8 @@ uint16_t Display::_convertRGBtoRGB565(int32_t rgb888) {
 
 int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t indent) {
 
-  // this function emits a buffer to the display but only emits a single driver 
-  // write character call before returning. (so ease loop() time).
+  // this function emits a buffer to the display as text chunks to minimize
+  // driver write calls. Trailing spaces on each chunk are omitted.
 
   // position indicates the starting position in the buffer to emit from.
   // so first call for a buffer should be at position 0... 
@@ -318,6 +323,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
     _deviceDriver->writeForegroundColour(_convertRGBtoRGB565(defaultForeground));
     _deviceDriver->writeBackgroundColour(_convertRGBtoRGB565(defaultBackground));
     _deviceDriver->writeUnderline(emitUnderline);
+    pendingTextPosition = 0;
     return 0; // next call should start emitting from the beginning of the buffer
   }
   
@@ -329,7 +335,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
     if (emitColumnCount<indent) {
       // write blanks until we reach the indent or the end of the display width
       // ie.. ticker text appearing from right side of display 
-      _deviceDriver->writeNative(' ');
+      _deviceDriver->writeNativeText(" ", 1);
       emitColumnCount++;
       if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
       return 0; // continue emitting from the same buffer position next time
@@ -348,54 +354,72 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
   for (; ; position++) {
     char c = buffer[position];
     if (!c) {
-        // buffer shorter than display, fill remaining columns with blanks or horizontal line
-        _deviceDriver->writeNative(emitHorizontalLine ? 0xc4 : ' ');
-        emitColumnCount++;
-        if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
-        return position; // keep looking at the same position next time
+        // End of buffer reached - emit any pending text, no padding needed
+        if (position > pendingTextPosition) {
+          _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition);
         }
+        return -1; // end of buffer
+    }
    
     switch (emitState) {
       case NORMAL:
         if (c == '`') { // Escape character
           emitState = START_ESCAPE;
-          continue;
+          // Emit any collected plaintext before starting escape sequence
+          if (position > pendingTextPosition) {
+            _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition);
+            pendingTextPosition=MAX_MSG_SIZE+1; // nothing pending
+          }
+          if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
+          break;
         } 
-        // non escape char, write to driver directly unless this char is 
-        // tickertaped off the left side of the display
-        if (emitColumnCount>=0) _deviceDriver->writeNative(c);
-        emitColumnCount++;
-        if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
-        return position+1; // return next bufferposition for caller to continue from
-        break;
+        // non escape char - accumulate in chunk
+        if (emitColumnCount < 0) {
+          // Character is tickertaped off the left side, skip it
+          pendingTextPosition = position + 1;
+          emitColumnCount++;
+          break;
+        } 
 
+          emitColumnCount++;
+          if (emitColumnCount >= _deviceDriver->getNumCols()) {
+            // Display full - emit accumulated chunk and stop
+            if (position >= pendingTextPosition) {
+              _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition + 1);
+              pendingTextPosition=MAX_MSG_SIZE+1; // nothing pending
+            }
+            return -1;
+          }
+        break; // accumulate more chars into this chunk
+ 
       case START_ESCAPE:
         
         if (c == '`') {
           // Found end of escape pattern
           emitState = NORMAL;
-          continue;
+          pendingTextPosition = position + 1;
+          break;
         }
 
         if (c == '#') {
           colour=colourUnchanged;  // default colour marker 
           emitState = BUILD_FOREGROUND;
-          continue;
+          break;
         }
         if (c == '/') {
           colour=colourUnchanged;  // default colour marker 
           emitState = BUILD_BACKGROUND;
-          continue;
+          break;
         }
 
         if (c == '_') {
           emitUnderline=!emitUnderline;
           _deviceDriver->writeUnderline(emitUnderline); // tell driver underline state
-          continue;
+          break;
         }
         if (c == '-') {
           emitHorizontalLine=!emitHorizontalLine;
-          continue;
+          break;
         }
         
         // other chars inside escape are ignored for now
@@ -407,7 +431,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
           auto hex4 = unhex(c);
           if (hex4 <= 0x0f) {
             colour = (colour << 4) | hex4;
-            continue;
+            break;
           }
           // end of colour detected at first non-hex character
           if (emitState == BUILD_FOREGROUND) {

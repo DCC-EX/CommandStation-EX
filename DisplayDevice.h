@@ -32,7 +32,7 @@ public:
   virtual bool begin() { return true; }
   virtual void clearNative() = 0;
   virtual void setRowNative(uint8_t line) = 0;
-  virtual size_t writeNative(uint8_t c) = 0;
+  virtual size_t writeNativeText(const char * text, size_t length) = 0;
   virtual void writeForegroundColour(uint16_t rgb565) {
     (void)rgb565;
     // Ignore by default when the display does not support formatting

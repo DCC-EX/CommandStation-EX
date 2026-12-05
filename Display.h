@@ -56,7 +56,7 @@ public:
 
 class Display  {
 public:
-  Display(DisplayDevice *deviceDriver, uint8_t displayNo);
+  Display(DisplayDevice *deviceDriver, uint16_t displayNo);
   static void loop();
   static void shareNodesToCS();
   static void setRow(int16_t displayNo,int16_t row, const char * text);
@@ -83,6 +83,8 @@ private:
   const char* bufferPointer = 0;
   int16_t bufferIndex = 0;
   int16_t runningTicker;
+  int16_t firstTrailingBlankSlot=0;
+  int16_t pendingTextPosition;
   DisplayRow * row[MAX_CHARACTER_ROWS];
 
   int16_t emitBuffer(const char * buffer, int16_t position,int16_t indent);

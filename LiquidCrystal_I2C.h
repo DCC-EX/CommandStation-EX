@@ -68,7 +68,13 @@ public:
   bool begin() override;
   void clearNative() override;
   void setRowNative(byte line) override;
-  size_t writeNative(uint8_t c) override;
+  size_t writeNative(uint8_t c) ;
+   size_t writeNativeText(const char * text, size_t length) {
+    for (auto i=0;i<length;i++)
+      writeNative(text[i]);
+    return length;
+  }
+ 
   // I/O is synchronous, so if this is called we're not busy!
   bool isBusy() override; 
   
