@@ -296,6 +296,7 @@ uint16_t Display::_convertRGBtoRGB565(int32_t rgb888) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 
+
 int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t indent) {
 
   // this function emits a buffer to the display as text chunks to minimize
@@ -354,9 +355,17 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
   for (; ; position++) {
     char c = buffer[position];
     if (!c) {
-        // End of buffer reached - emit any pending text, no padding needed
+        // End of buffer reached - emit any pending text
         if (position > pendingTextPosition) {
           _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition);
+        }
+        // emit spaces/strikeouts to end of display width
+        auto padlength = _deviceDriver->getNumCols() - emitColumnCount;
+        if (padlength > 0) {
+          char padbuffer[padlength];
+          memset(padbuffer, emitHorizontalLine ? '\xC4' : ' ', padlength);
+          _deviceDriver->writeUnderline(false);
+          _deviceDriver->writeNativeText(padbuffer, padlength);
         }
         return -1; // end of buffer
     }
