@@ -1,5 +1,6 @@
 /*
  *  © 2026 Chris Harlow
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *  
  *  This file is part of DCC-EX
@@ -29,6 +30,9 @@ class OtherNode {
     public:
         char name[32];
         char ipAddress[16];
+        uint16_t hashLo;
+        uint16_t hashHi;
+        unsigned long lastSeenMs;
         OtherNode * next;
 };
 
@@ -45,6 +49,13 @@ enum SODState: byte {
     SOD_DONE
 };
 
+struct PendingTurnoutCmd {
+  uint16_t id;
+  uint8_t thrown;
+  uint8_t retriesLeft;
+  unsigned long nextSendMs;
+};
+
 class NodeManager {
     public:
         static void setup(bool enabled);
@@ -53,11 +64,14 @@ class NodeManager {
         static void castVpin(VPIN vpin, int16_t count,int16_t value);
         static void castVpin(VPIN vpin, int16_t count,int16_t value, int16_t param1, int16_t param2);
         static void castSensorChange(char cmd, VPIN vpin);
+        static void castTurnoutChange(uint16_t id, bool thrown);
         static void parse(byte * cmd);
         static bool isEnabled();
         static OtherNode * firstOtherNode;
         static void shareNodeNameToCS();
         static void addOtherNode(const char * name, const char * ipAddress);
+        static void onHeartbeat(const char * name, const char * ipAddress, uint16_t hashLo, uint16_t hashHi);
+        static uint32_t computeLocalStateHash();
         static void loop();
         static void SODReset();
 
@@ -65,6 +79,8 @@ class NodeManager {
         static bool enabled;
         static SODState sodState;
         static unsigned long sodTime;
+        static unsigned long nextHeartbeatTime;
+        static PendingTurnoutCmd pendingTurnouts[4];
     
 };
 #endif // NODEMANAGER_H

@@ -227,7 +227,7 @@ void EthernetOTAClass::receiveInvitation() {
   expectedMD5[sizeof(expectedMD5) - 1] = '\0';
 
   if (password.length()) {
-    uint8_t randomBytes[32];
+    uint8_t randomBytes[16];
     esp_fill_random(randomBytes, sizeof(randomBytes));
     nonce = hexString(randomBytes, sizeof(randomBytes));
     String response = "AUTH " + nonce;
@@ -253,15 +253,37 @@ void EthernetOTAClass::receiveAuthentication() {
   if (length <= 0) return;
   packet[length] = '\0';
 
+  // If espota.py retried the invitation packet while we were waiting for AUTH, re-issue the AUTH challenge.
+  int retryCmd = 0, retryPort = 0, retrySize = 0;
+  char md5Value[33];
+  if (sscanf(packet, "%d %d %d %32s", &retryCmd, &retryPort, &retrySize, md5Value) == 4 &&
+      (retryCmd == U_FLASH || retryCmd == U_SPIFFS) && retrySize > 0) {
+    command = retryCmd;
+    updatePort = retryPort;
+    updateSize = retrySize;
+    remotePort = udp.remotePort();
+    strncpy(expectedMD5, md5Value, sizeof(expectedMD5));
+    expectedMD5[sizeof(expectedMD5) - 1] = '\0';
+    if (password.length()) {
+      String response = "AUTH " + nonce;
+      sendResponse(response.c_str());
+      authStarted = millis();
+      state = WAIT_AUTH;
+    } else {
+      sendResponse("OK");
+      state = RUN_UPDATE;
+    }
+    return;
+  }
+
   int authCommand;
   char clientNonce[65];
   char response[65];
-  char extra;
   size_t clientNonceLength;
   size_t responseLength;
-  if (sscanf(packet, "%d %64s %64s %c", &authCommand, clientNonce, response, &extra) != 3 ||
+  if (sscanf(packet, "%d %64s %64s", &authCommand, clientNonce, response) != 3 ||
       authCommand != U_AUTH) {
-    DIAG(F("EthernetOTA invalid authentication packet"));
+    DIAG(F("EthernetOTA invalid authentication packet: %s"), packet);
     sendResponse("Authentication Failed");
     if (errorCallback) errorCallback(OTA_AUTH_ERROR);
     state = IDLE;
@@ -325,6 +347,7 @@ void EthernetOTAClass::runUpdate() {
   }
 
   if (!Update.begin(updateSize, command) || !Update.setMD5(expectedMD5)) {
+    Update.printError(USB_SERIAL);
     if (errorCallback) errorCallback(OTA_BEGIN_ERROR);
     client.stop();
     state = IDLE;
@@ -416,7 +439,7 @@ void EthernetOTAClass::loop() {
     return;
   }
 
-  if (state == WAIT_AUTH && millis() - authStarted > 10000) {
+  if (state == WAIT_AUTH && millis() - authStarted > 20000) {
     DIAG(F("EthernetOTA authentication timed out"));
     if (errorCallback) errorCallback(OTA_AUTH_ERROR);
     state = IDLE;

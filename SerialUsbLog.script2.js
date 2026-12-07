@@ -131,15 +131,27 @@ function formatLogChunkWithWallClock(text, nowMsHeader, fetchEpochMs) {
 }
 
 let pendingLine = '';
+async function sendCommandNow(raw) {
+  let cmd = raw.trim();
+  if (!cmd) return;
+  if (cmd[0] !== '<') cmd = '<' + cmd + '>';
+  try {
+    await fetch('/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: cmd,
+      cache: 'no-store'
+    });
+  } catch (e) {
+    stat.textContent = 'send failed';
+  }
+}
+
 async function tick(){
 try{
 if(!paused && logEl.selectionStart===logEl.selectionEnd){
   const chunk=2048;
-  let cmd=cmdWaiting ? cmdInput.value.trim() : '';
-  cmdWaiting=false;
-  if (cmd.length>0 && cmd[0]!='<') cmd='<' + cmd + '>';
-  const cmdpart = cmd.length>0 ? ("&cmd="+encodeURIComponent(cmd)) : "";
-  const uri='/log?from='+seq+'&chunk='+chunk+cmdpart;
+  const uri='/log?from='+seq+'&chunk='+chunk;
   console.log("Fetching URI:", uri);
   const r=await fetch(uri,{cache:'no-store'});
   if(r.ok){
@@ -184,6 +196,8 @@ if(!paused && logEl.selectionStart===logEl.selectionEnd){
 }
 }catch(e){
 stat.textContent='offline';
+}finally{
+inFlight = false;
 }
 setTimeout(tick, 400);
 }

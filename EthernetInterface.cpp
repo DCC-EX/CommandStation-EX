@@ -45,6 +45,7 @@ struct UdpListener {
   EthernetUDP udp;
   IPAddress group;
   uint16_t port = 0;
+  uint32_t lastIgmpRefreshMs = 0;
 };
 static UdpListener udpListeners[2];
 static EthernetUDP udpTx;
@@ -87,7 +88,6 @@ bool EthernetInterface::transmitUDP(const IPAddress &ip, uint16_t port,
 
 #if defined(ETHERNET_CS_PIN)
 static void sendW5500IgmpReport(const IPAddress &multicastIP) {
-  // Find a free W5500 hardware socket for a one-shot IPRAW (proto 2 = IGMP) packet
   uint8_t rawSock = MAX_SOCK_NUM;
   SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
   for (uint8_t s = 0; s < MAX_SOCK_NUM; s++) {
@@ -100,31 +100,26 @@ static void sendW5500IgmpReport(const IPAddress &multicastIP) {
     SPI.endTransaction();
     return;
   }
-
-  // Build 8-byte IGMPv2 Membership Report (Type 0x16, Max Resp Time 0x00, Checksum, Group IP)
   uint8_t igmp[8] = {
     0x16, 0x00, 0x00, 0x00,
     multicastIP[0], multicastIP[1], multicastIP[2], multicastIP[3]
   };
   uint32_t sum = 0;
-  for (int i = 0; i < 8; i += 2) {
-    sum += (uint16_t(igmp[i]) << 8) | igmp[i + 1];
-  }
+  for (int i = 0; i < 8; i += 2) sum += (uint16_t(igmp[i]) << 8) | igmp[i + 1];
   while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
   uint16_t csum = ~static_cast<uint16_t>(sum);
   igmp[2] = static_cast<uint8_t>(csum >> 8);
   igmp[3] = static_cast<uint8_t>(csum & 0xFF);
-
   uint8_t ipBuf[4] = {multicastIP[0], multicastIP[1], multicastIP[2], multicastIP[3]};
-  W5100.writeSnMR(rawSock, 0x03);     // SnMR::IPRAW
-  W5100.writeSnPROTO(rawSock, 2);     // IP Protocol 2 = IGMP
-  W5100.writeSnDIPR(rawSock, ipBuf);  // Destination IP = Multicast Group
+  uint8_t multicastMAC[6] = {
+    0x01, 0x00, 0x5E, (uint8_t)(multicastIP[1] & 0x7F), multicastIP[2], multicastIP[3]};
+  W5100.writeSnMR(rawSock, 0x03);
+  W5100.writeSnPROTO(rawSock, 2);
+  W5100.writeSnDHAR(rawSock, multicastMAC);
+  W5100.writeSnDIPR(rawSock, ipBuf);
   W5100.writeSnIR(rawSock, 0xFF);
   W5100.execCmdSn(rawSock, Sock_OPEN);
-
-  if (W5100.readSnSR(rawSock) == 0x32) {  // SnSR::IPRAW (0x32)
-    // Write the 8-byte IGMPv2 report into the W5500 socket TX ring buffer
-    // (wrapping around the buffer boundary if needed) and advance SnTX_WR.
+  if (W5100.readSnSR(rawSock) == 0x32) {
     uint16_t ptr = W5100.readSnTX_WR(rawSock);
     uint16_t offset = ptr & W5100.SMASK;
     uint16_t dstAddr = offset + W5100.SBASE(rawSock);
@@ -136,16 +131,61 @@ static void sendW5500IgmpReport(const IPAddress &multicastIP) {
       W5100.write(W5100.SBASE(rawSock), igmp + firstPart, sizeof(igmp) - firstPart);
     }
     W5100.writeSnTX_WR(rawSock, ptr + sizeof(igmp));
-    W5100.execCmdSn(rawSock, Sock_SEND);
+    W5100.execCmdSn(rawSock, Sock_SEND_MAC);
     uint32_t startUs = micros();
     while ((W5100.readSnIR(rawSock) & SnIR::SEND_OK) != SnIR::SEND_OK) {
       if ((W5100.readSnIR(rawSock) & SnIR::TIMEOUT) || micros() - startUs >= 5000UL) break;
     }
     W5100.writeSnIR(rawSock, SnIR::SEND_OK | SnIR::TIMEOUT);
   }
-
   W5100.execCmdSn(rawSock, Sock_CLOSE);
   SPI.endTransaction();
+}
+
+static bool w5500Port80NeedsRestart = false;
+static void maintainW5500TcpSockets() {
+  static uint32_t halfClosedSince[MAX_SOCK_NUM] = {0};
+  static uint32_t noListenerSince = 0;
+  const uint32_t now = millis();
+  bool port80Listening = false;
+  uint8_t closedCount = 0;
+  SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+  for (uint8_t s = 0; s < MAX_SOCK_NUM; s++) {
+    uint8_t sr = W5100.readSnSR(s);
+    uint16_t sport = W5100.readSnPORT(s);
+    if (sr == SnSR::LISTEN && sport == 80) port80Listening = true;
+    if (sr == SnSR::CLOSED) {
+      closedCount++;
+      halfClosedSince[s] = 0;
+    } else if (sr == SnSR::CLOSE_WAIT || sr == SnSR::FIN_WAIT ||
+               sr == SnSR::CLOSING || sr == SnSR::TIME_WAIT ||
+               sr == SnSR::LAST_ACK) {
+      if (halfClosedSince[s] == 0) halfClosedSince[s] = now;
+      else if (now - halfClosedSince[s] >= 2000UL) {
+        W5100.execCmdSn(s, Sock_CLOSE);
+        halfClosedSince[s] = 0;
+        closedCount++;
+      }
+    } else {
+      halfClosedSince[s] = 0;
+    }
+  }
+  SPI.endTransaction();
+  if (!port80Listening && closedCount > 0) {
+    if (noListenerSince == 0) noListenerSince = now;
+    else if (now - noListenerSince >= 500UL) {
+      w5500Port80NeedsRestart = true;
+      noListenerSince = now;
+    }
+  } else {
+    noListenerSince = 0;
+  }
+}
+
+bool EthernetInterface::needsWebServerRestart() {
+  const bool needed = w5500Port80NeedsRestart;
+  w5500Port80NeedsRestart = false;
+  return needed;
 }
 #endif
 
@@ -180,6 +220,7 @@ bool EthernetInterface::startUDPListener(const IPAddress &group, uint16_t port) 
     }
     listener.group = group;
     listener.port = port;
+    listener.lastIgmpRefreshMs = millis();
     return true;
   }
   DIAG(F("No free UDP listener for port %d"), port);
@@ -219,14 +260,12 @@ bool EthernetInterface::receiveUDPPacket() {
   }
 
 #if defined(ETHERNET_CS_PIN)
-  static uint32_t lastIncomingPacketTime = millis();
-  if (gotPacket) {
-    lastIncomingPacketTime = millis();
-  } else if (millis() - lastIncomingPacketTime >= 120000) {
-    lastIncomingPacketTime = millis();
-    DIAG(F("IGMP Refresh"));
-    for (auto &listener : udpListeners) {
-      if (!listener.port) continue;
+  const uint32_t now = millis();
+  for (auto &listener : udpListeners) {
+    if (!listener.port) continue;
+    if (now - listener.lastIgmpRefreshMs >= 45000UL) {
+      listener.lastIgmpRefreshMs = now;
+      DIAG(F("IGMP Refresh %s:%d"), listener.group.toString().c_str(), listener.port);
       sendW5500IgmpReport(listener.group);
     }
   }
@@ -276,6 +315,17 @@ bool EthernetInterface::setup()
   SPI.setSCLK(ETHERNET_SCK_PIN);
 #endif
   SPI.begin();
+#if defined(ETHERNET_RST_PIN) && ETHERNET_RST_PIN >= 0
+  pinMode(ETHERNET_RST_PIN, OUTPUT);
+  digitalWrite(ETHERNET_RST_PIN, LOW);
+  delay(10);
+  digitalWrite(ETHERNET_RST_PIN, HIGH);
+  delay(50);
+#endif
+  SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+  W5100.writeMR(0x80);
+  SPI.endTransaction();
+  delay(10);
   DIAG(F("CS:%d"), ETHERNET_CS_PIN);
   Ethernet.init(ETHERNET_CS_PIN);
   ethernetInitialized = true;
@@ -445,6 +495,9 @@ void EthernetInterface::loop()
     default:
         break;
     }
+#if defined(ETHERNET_CS_PIN)
+    maintainW5500TcpSockets();
+#endif
     receiveUDPPacket();
 }
 
@@ -454,17 +507,16 @@ void EthernetInterface::loop()
 #else
 #include <esp_system.h>
 #endif
-
-static bool getEthernetMacAddress(byte mac[6]) { 
-  const esp_err_t error = esp_read_mac(mac, ESP_MAC_ETH); 
-  if (error != ESP_OK) { 
-    DIAG(F("Ethernet: failed to obtain MAC address: %d"), error); 
-    return false; 
-  } 
-  mac[0] = (mac[0] & 0xFE) | 0x02;  // Locally administered unicast 
-  mac[5] ^= 0x01; 
-  return true; 
-} 
+static bool getEthernetMacAddress(byte mac[6]) {
+  const esp_err_t error = esp_read_mac(mac, ESP_MAC_ETH);
+  if (error != ESP_OK) {
+    DIAG(F("Ethernet: failed to obtain MAC address: %d"), error);
+    return false;
+  }
+  mac[0] = (mac[0] & 0xFE) | 0x02;
+  mac[5] ^= 0x01;
+  return true;
+}
 
 // No default pins - define ETHERNET_PINS or individual SPI pins. see EthernetPins.h
 
@@ -541,7 +593,7 @@ bool EthernetInterface::setup()
 
   DIAG(F("Ethernet: Link Found"));
   byte mac[6];
-  if (!getEthernetMacAddress(mac)) return false; 
+  if (!getEthernetMacAddress(mac)) return false;
   DIAG(F("Ethernet MAC Address: %02X:%02X:%02X:%02X:%02X:%02X"),
        mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
@@ -638,6 +690,7 @@ void EthernetInterface::teardown() {
 
 void EthernetInterface::loop()
 {
+#if defined(HAS_ETHERNET_HW)
   if (!connected) {
     if (Ethernet.linkStatus() == LinkON) {
       byte mac[6];
@@ -760,7 +813,11 @@ void EthernetInterface::loop()
     default:
         break;
     }
+#if defined(ETHERNET_CS_PIN)
+  maintainW5500TcpSockets();
+#endif
     receiveUDPPacket();
+#endif // HAS_ETHERNET_HW
 }
 
 #endif

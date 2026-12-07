@@ -104,6 +104,9 @@ class EthernetInterface {
   static bool takeLinkRestored();
   static void restartMDNS();
 #endif
+#if defined(ETHERNET_CS_PIN)
+  static bool needsWebServerRestart();
+#endif
   static void teardown();
   static bool startUDPListener(const IPAddress &ip, uint16_t port);
   static void stopUDPListeners();

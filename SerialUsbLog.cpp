@@ -59,14 +59,22 @@
 
 // Log buffer size. You you have RAM to spare on these devices, so feel free to bump this.
   // Keep it sensible; very large buffers make /dump and filter operations heavier.
-  #ifndef LOG_BUFFER
-    #define LOG_BUFFER 8192
-  #endif
+	#ifndef LOG_BUFFER
+	#if defined(ARDUINO_ARCH_ESP32)
+		#define LOG_BUFFER 16384
+	#else
+		#define LOG_BUFFER 8192
+	#endif
+	#endif
 
   // Maximum bytes returned per /log request (upper safety bound)
   #ifndef LOG_CHUNK_MAX
-    #define LOG_CHUNK_MAX 1000
-  #endif
+	#if defined(ETHERNET_CS_PIN)
+		#define LOG_CHUNK_MAX 1000
+	#else
+		#define LOG_CHUNK_MAX 2048
+	#endif
+	#endif
 
 // Global instance
 SerialUsbLog SerialLog(LOG_BUFFER);
@@ -200,6 +208,10 @@ SerialUsbLog::SerialUsbLog(const uint16_t len) {
  */
 size_t SerialUsbLog::write(uint8_t b) {
   Serial.write(b);
+#if defined(ARDUINO_ARCH_ESP32)
+  static portMUX_TYPE logMux = portMUX_INITIALIZER_UNLOCKED;
+  portENTER_CRITICAL(&logMux);
+#endif
   if (_timestampPending) {
     auto timestamp = millis();
     shoveToBuffer('[');
@@ -217,6 +229,9 @@ size_t SerialUsbLog::write(uint8_t b) {
   // Store directly (no translation)
   shoveToBuffer(b);
   _timestampPending = b=='\n';
+#if defined(ARDUINO_ARCH_ESP32)
+  portEXIT_CRITICAL(&logMux);
+#endif
   return 1;
 }
 
@@ -461,10 +476,11 @@ void SerialUsbLog::loop() {
   }
 
   if (method == "POST" && path == "/parse") {
-    String body = client.readStringUntil('\0');
+    String body = client.readStringUntil('>');
     auto headerEnd = body.indexOf("\r\n\r\n");
     if (headerEnd >= 0) body = body.substring(headerEnd + 4);
     body.trim();
+    if (body.length() > 0 && body[0] == '<') body += '>';
     DIAG(F("POST /parse %s"), body.c_str());
     DCCEXParser::parse(&USB_SERIAL, body.c_str());
     client.print(
@@ -502,7 +518,18 @@ void SerialUsbLog::loop() {
     //uint32_t from = (fromParam < 0) ? writeSeq : (uint32_t)fromParam;
     uint32_t earliest = (writeSeq > (uint32_t)_bufferSize) ? (writeSeq - (uint32_t)_bufferSize) : 0;
     uint32_t start = from;
-    if (start < earliest || start > writeSeq) start = earliest;
+		bool wrapped = false;
+		if (start < earliest) {
+			start = earliest;
+			wrapped = true;
+			// Advance to the start of the next complete line so we never start mid-line
+			while (start < writeSeq) {
+				uint32_t pos = start % (uint32_t)_bufferSize;
+				start++;
+				if (_buffer[pos] == '\n') break;
+			}
+		}
+		if (start > writeSeq) start = writeSeq;
     uint32_t avail = writeSeq - start;
     if (avail > (uint32_t)chunk) avail = (uint32_t)chunk;
 
@@ -532,6 +559,7 @@ void SerialUsbLog::loop() {
     client.print(F("\r\n\r\n"));
 
     uint32_t nextSeqOut = from;
+    if (wrapped) client.print(F("\n... [log wrapped] ...\n"));
     SerialLog.streamOutFrom(&client, start, (size_t)avail, nextSeqOut);
     finishHttpClient(client);
     return;

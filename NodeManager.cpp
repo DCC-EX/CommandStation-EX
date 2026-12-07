@@ -1,5 +1,6 @@
 /*
  *  © 2026 Chris Harlow
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *  
  *  This file is part of DCC-EX
@@ -54,6 +55,7 @@ void NodeManager::addOtherNode(const char * name, const char * ipAddress) {
     // add node to list
     for (OtherNode * node = firstOtherNode; node != nullptr; node = node->next) {
         if (strcmp(node->name, name) == 0 && strcmp(node->ipAddress, ipAddress) == 0) {
+            node->lastSeenMs = millis();
             return; // Node already exists
         }
     }
@@ -63,9 +65,52 @@ void NodeManager::addOtherNode(const char * name, const char * ipAddress) {
     node->name[sizeof(node->name) - 1] = '\0';
     strncpy(node->ipAddress, ipAddress, sizeof(node->ipAddress) - 1);
     node->ipAddress[sizeof(node->ipAddress) - 1] = '\0';
+    node->hashLo = 0;
+    node->hashHi = 0;
+    node->lastSeenMs = millis();
     node->next = firstOtherNode;
     firstOtherNode = node;
 
+}
+
+uint32_t NodeManager::computeLocalStateHash() {
+  uint32_t hash = 2166136261UL; // FNV-1a offset basis
+  hash = Turnout::hashOwnedStates(hash);
+  hash = Sensor::hashOwnedStates(hash);
+  hash = IODevice::hashSharedVpins(hash);
+  return hash ? hash : 1UL; // reserve 0 for "uninitialized"
+}
+
+void NodeManager::onHeartbeat(const char * name, const char * ipAddress, uint16_t hashLo, uint16_t hashHi) {
+  for (OtherNode * node = firstOtherNode; node != nullptr; node = node->next) {
+    if (strcmp(node->name, name) == 0 && strcmp(node->ipAddress, ipAddress) == 0) {
+      node->lastSeenMs = millis();
+      node->hashLo = hashLo;
+      node->hashHi = hashHi;
+      if (sodState == SOD_DONE) {
+        uint32_t myHash = computeLocalStateHash();
+        uint16_t myLo = (uint16_t)(myHash & 0x7FFF);
+        uint16_t myHi = (uint16_t)((myHash >> 15) & 0x7FFF);
+        if (myLo == 0 && myHi == 0) myLo = 1;
+        if (myLo != hashLo || myHi != hashHi) {
+          DIAG(F("State hash mismatch with %s (mine %u:%u != theirs %u:%u); resyncing"),
+               name, myLo, myHi, hashLo, hashHi);
+          SODReset();
+        }
+      }
+      return;
+    }
+  }
+  // Unknown peer heard via heartbeat -> register and resync
+  DIAG(F("Node %s (%s) discovered via heartbeat; resyncing"), name, ipAddress);
+  addOtherNode(name, ipAddress);
+  for (OtherNode * node = firstOtherNode; node != nullptr; node = node->next) {
+    if (strcmp(node->name, name) == 0 && strcmp(node->ipAddress, ipAddress) == 0) {
+      node->hashLo = hashLo;
+      node->hashHi = hashHi;
+      break;
+    }
+  }
 }
 
 void NodeManager::shareNodeNameToCS() {
@@ -117,6 +162,22 @@ void NodeManager::castSensorChange(char cmd,VPIN vpin) {
     cast(&buffer);
 }
 
+PendingTurnoutCmd NodeManager::pendingTurnouts[4] = {};
+
+void NodeManager::castTurnoutChange(uint16_t id, bool thrown) {
+  if (!enabled) return;
+  cast(F("<H %d %d>"), id, thrown ? 1 : 0);
+  for (int i = 0; i < 4; i++) {
+    if (pendingTurnouts[i].retriesLeft == 0 || pendingTurnouts[i].id == id) {
+      pendingTurnouts[i].id = id;
+      pendingTurnouts[i].thrown = thrown ? 1 : 0;
+      pendingTurnouts[i].retriesLeft = 2;
+      pendingTurnouts[i].nextSendMs = millis() + 60UL;
+      return;
+    }
+  }
+}
+
 void NodeManager::castVpin(VPIN vpin, int16_t count, int16_t value) {
     if (!enabled || !IODevice::isSharedWrite(vpin, count)) return;
     StringBuffer buffer(128);
@@ -156,11 +217,33 @@ void NodeManager::parse(byte *cmd) {
 
 SODState NodeManager::sodState = SOD_WAITING_TO_START;
 unsigned long NodeManager::sodTime = 0;
+unsigned long NodeManager::nextHeartbeatTime = 0;
 
 
 void NodeManager::loop() {
     if (!enabled) return;
-    if (sodState == SOD_DONE) return;
+		unsigned long nowMs = millis();
+		for (int i = 0; i < 4; i++) {
+			if (pendingTurnouts[i].retriesLeft > 0 && (long)(nowMs - pendingTurnouts[i].nextSendMs) >= 0) {
+				cast(F("<H %d %d>"), pendingTurnouts[i].id, pendingTurnouts[i].thrown);
+				pendingTurnouts[i].retriesLeft--;
+				pendingTurnouts[i].nextSendMs = nowMs + 90UL;
+			}
+		}
+		if (sodState == SOD_DONE) {
+			if ((long)(millis() - nextHeartbeatTime) >= 0) {
+				uint32_t h = computeLocalStateHash();
+				uint16_t hashLo = (uint16_t)(h & 0x7FFF);
+				uint16_t hashHi = (uint16_t)((h >> 15) & 0x7FFF);
+				if (hashLo == 0 && hashHi == 0) hashLo = 1;
+				IPAddress myIp = EXNetwork::getMyIPAddress();
+				cast(F("<n \"%s\" \"%d.%d.%d.%d\" %u %u>"),
+						EXNetworkPreferences::getHostName(),
+						myIp[0], myIp[1], myIp[2], myIp[3], hashLo, hashHi);
+				nextHeartbeatTime = millis() + 60000UL + ((myIp[3] & 0x0F) * 250UL);
+			}
+			return;
+		}
     if (millis()<sodTime) return;
 
     switch(sodState) {

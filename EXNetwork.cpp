@@ -259,10 +259,15 @@ void EXNetwork::udpNodeMulticast(const char *buffer) {
 }
 
 EXNetworkClient EXNetwork::acceptWebInput() {
-  if (!isUp()) return EXNetworkClient();
+  if (! isUp()) return EXNetworkClient();
+#if defined(ARDUINO_ARCH_ESP32) && defined(ETHERNET_CS_PIN)
+  if (exNetworkUsingEthernet && EthernetInterface::needsWebServerRestart()) {
+    DIAG(F("Restarting W5500 webServer listener on port 80"));
+    webServer.begin();
+  }
+#endif
   return acceptNetworkClient(webServer);
 }
-
 
 
 // called once per loop to process one pending UDP input or output packet.

@@ -4,6 +4,7 @@
  *  © 2021 Fred Decker
  *  © 2020-2021 Harald Barth
  *  © 2020-2022 Chris Harlow
+ *  © 2026 Herb Morton
  *  © 2013-2016 Gregg E. Berman
  *  All rights reserved.
  *  
@@ -177,6 +178,7 @@ public:
     return gotOne;
   }
 static void shareNodesToCS();
+static uint32_t hashOwnedStates(uint32_t hash);
 
 };
 
