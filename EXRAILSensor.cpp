@@ -77,7 +77,11 @@ bool EXRAILSensor::check() {
     active = inputState;
     latchDelay = minReadCount;  // Reset debounce counter
     if (onChange || active) {
-      new RMFT2(progCounter);
+      const FSH* reason=nullptr;
+      if (useAnalog) reason=F("ONBITMAP");
+      else if (onChange) reason=F("ONSENSOR");
+      else reason=F("ONBUTTON");
+      RMFT2::startNonRecursiveTask(reason, progCounter,0);
       return true;  // Don't check any more sensors on this entry
     }
     return false; 
