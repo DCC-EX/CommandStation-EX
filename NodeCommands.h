@@ -127,8 +127,8 @@ ZZ(i,id,isMoving) // Turntable moving state update from node
 ZZ(I,id,homeAngle,description) // Turntable shared from node
   CHECKQ(description)
   Turntable::createREMOTE(id,homeAngle,q_description);
-ZZ(I,id,posid,angle,description) // Turntable position shared from node
+ZZ(I,id,posid,value,angle,description) // Turntable position shared from node mdb
   CHECKQ(description)
   auto tt=Turntable::get(id);
-  if (tt) tt->addPosition(posid,angle,0,q_description); // add the position to the turntable
+  if (tt) tt->addPosition(posid,value,angle,q_description); // add the position to the turntable mdb
 ZZEND

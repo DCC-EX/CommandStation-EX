@@ -4,6 +4,7 @@
 #include "StringFormatter.h"
 
 #define VERSION "5.9.29"
+//        - <I > node turntable updates from Springlake via discord
 //        - <D SHARE> will kick off node sharing sequence for testing
 // 5.8.29 - fix display share screen 0 bug
 //        - EXRAIL fix to allow use of NVS in activate/deactivate type commands
