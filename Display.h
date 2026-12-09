@@ -20,6 +20,7 @@
 #ifndef Display_h
 #define Display_h
 #include <Arduino.h>
+#include <functional>
 #include "defines.h"
 #include "DisplayDevice.h"
 
@@ -56,7 +57,7 @@ public:
 
 class Display  {
 public:
-  Display(DisplayDevice *deviceDriver, uint16_t displayNo);
+  Display(DisplayDevice *deviceDriver, uint16_t displayNo, std::function<void()> flushFunction = nullptr);
   static void loop();
   static void shareNodesToCS();
   static void setRow(int16_t displayNo,int16_t row, const char * text);
@@ -82,13 +83,16 @@ private:
   int16_t rowCurrent = -1;
   const char* bufferPointer = 0;
   int16_t bufferIndex = 0;
-  int16_t runningTicker;
+  int16_t runningTicker;  
+  std::function<void()> _flushFunction = nullptr;
+  bool _changes = false;
   int16_t firstTrailingBlankSlot=0;
   int16_t pendingTextPosition;
   DisplayRow * row[MAX_CHARACTER_ROWS];
 
   int16_t emitBuffer(const char * buffer, int16_t position,int16_t indent);
   uint16_t _convertRGBtoRGB565(int32_t rgb888);
+  void tout(uint8_t reason,const char * text,uint8_t length);
   byte unhex(char c);
   enum EmitBufferState {
     NORMAL,

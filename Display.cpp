@@ -104,8 +104,9 @@ void DisplayRow::setRow(const char * text, int16_t driverWidth) {
 }
 
 // Constructor - allocates device driver.
-Display::Display(DisplayDevice *deviceDriver, uint16_t displayNo) {
+Display::Display(DisplayDevice *deviceDriver, uint16_t displayNo, std::function<void()> flushFunction) {
   _deviceDriver = deviceDriver;
+  _flushFunction = flushFunction;
   // Get device dimensions in characters (e.g. 16x2).
   nextDisplay = firstDisplay;
   firstDisplay = this;
@@ -113,6 +114,7 @@ Display::Display(DisplayDevice *deviceDriver, uint16_t displayNo) {
   _displayNo = displayNo;
   _deviceDriver->begin();
   _deviceDriver->clearNative();
+  if (_flushFunction) _flushFunction();  // Flush the cleared screen to display
   tickerMillis = millis();
   if (displayNo == 0) {
     setRow(0,"DCC-EX v" VERSION );
@@ -166,6 +168,10 @@ void Display::tick() {
   for (int i = 0; i < MAX_CHARACTER_ROWS; i++) {
     auto r = row[i];
     if (r) r->tick(width);
+  }
+  if (_changes) {
+    _changes = false;
+    if (_flushFunction) _flushFunction();
   }
 }
 
@@ -296,6 +302,10 @@ uint16_t Display::_convertRGBtoRGB565(int32_t rgb888) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 
+const char blanks[] =
+                        "        " "        " "        " "        "
+                        "        " "        " "        " "        "
+                        ;
 
 int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t indent) {
 
@@ -325,7 +335,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
     _deviceDriver->writeBackgroundColour(_convertRGBtoRGB565(defaultBackground));
     _deviceDriver->writeUnderline(emitUnderline);
     pendingTextPosition = 0;
-    return 0; // next call should start emitting from the beginning of the buffer
+    position=0; // and carry on from the start of the buffer
   }
   
   // positive indent is how many spaces before the actual buffer content starts
@@ -333,13 +343,12 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
 
   if  (position==0) {
 
-    if (emitColumnCount<indent) {
+    if (indent>0) {
       // write blanks until we reach the indent or the end of the display width
       // ie.. ticker text appearing from right side of display 
-      _deviceDriver->writeNativeText(" ", 1);
-      emitColumnCount++;
-      if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
-      return 0; // continue emitting from the same buffer position next time
+      tout(1,blanks,indent);
+      emitColumnCount+=indent;
+      if (indent >= _deviceDriver->getNumCols()) return -1;
     }
 
     if (indent < 0) {
@@ -357,15 +366,13 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
     if (!c) {
         // End of buffer reached - emit any pending text
         if (position > pendingTextPosition) {
-          _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition);
+          tout(2,&buffer[pendingTextPosition], position - pendingTextPosition);
         }
-        // emit spaces/strikeouts to end of display width
+        // emit spaces to end of display width
         auto padlength = _deviceDriver->getNumCols() - emitColumnCount;
         if (padlength > 0) {
-          char padbuffer[padlength];
-          memset(padbuffer, emitHorizontalLine ? '\xC4' : ' ', padlength);
           _deviceDriver->writeUnderline(false);
-          _deviceDriver->writeNativeText(padbuffer, padlength);
+          tout(3, blanks, padlength);
         }
         return -1; // end of buffer
     }
@@ -376,7 +383,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
           emitState = START_ESCAPE;
           // Emit any collected plaintext before starting escape sequence
           if (position > pendingTextPosition) {
-            _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition);
+            tout(4, &buffer[pendingTextPosition], position - pendingTextPosition);
             pendingTextPosition=MAX_MSG_SIZE+1; // nothing pending
           }
           if (emitColumnCount >= _deviceDriver->getNumCols()) return -1;
@@ -394,7 +401,7 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
           if (emitColumnCount >= _deviceDriver->getNumCols()) {
             // Display full - emit accumulated chunk and stop
             if (position >= pendingTextPosition) {
-              _deviceDriver->writeNativeText(&buffer[pendingTextPosition], position - pendingTextPosition + 1);
+              tout(5,&buffer[pendingTextPosition], position - pendingTextPosition + 1);
               pendingTextPosition=MAX_MSG_SIZE+1; // nothing pending
             }
             return -1;
@@ -459,3 +466,14 @@ int16_t Display::emitBuffer(const char * buffer, int16_t position, int16_t inden
     }
   }
 }
+
+void Display::tout(uint8_t reason,const char * text,uint8_t length) { 
+  if (false) {
+    uint8_t buffer[length+1];
+    memcpy(buffer, text, length);
+    buffer[length] = '\0';
+    DIAG(F("Display::tout(%d) \"%s\""), reason,buffer);
+  }
+  _deviceDriver->writeNativeText(text, length);
+  _changes = true;
+  }

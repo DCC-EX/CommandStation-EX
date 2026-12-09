@@ -24,6 +24,26 @@
 #ifndef IO_ADAFRUITGFX_H
 #define IO_ADAFRUITGFX_H
 
+#include "SSD1306Ascii.h"
+
+// ssd1306 and sh1106 displays use dcc-ex code as the Adafruit drivers are incompatible with I2Cmanager
+class SSD1306 {
+  public:
+    static void create(uint16_t displayNumber, I2CAddress i2cAddress) {
+      auto tft = new SSD1306AsciiWire(i2cAddress, 128, 64);
+      new Display(tft, displayNumber);
+    }
+  };
+
+class SH1106 {
+  public:
+    static void create(uint16_t displayNumber, I2CAddress i2cAddress) {
+      auto tft = new SSD1306AsciiWire(i2cAddress, 132, 64);
+      new Display(tft, displayNumber);
+    }
+};
+
+
 #if __has_include(<Adafruit_GFX.h>)
 
 #include "GFXGeneric.h"
@@ -47,7 +67,6 @@ class CheapYellowDeviceV3{
       // Allocate display object on heap to persist after function returns
       auto tft = new Adafruit_ST7789(tftSpi, TFT_CS, TFT_DC, TFT_RST);
       tftSpi->begin(14, 12, 13, TFT_CS);
-      // 3. Initialize display (optional: pass SPI frequency like 40000000)
       tft->init(240, 320);        // Initializes full 240x320 GRAM (eliminates the 1/4 red bar)
       tft->invertDisplay(false);   // Required on USB-C CYD ST7789 panels
       tft->setRotation(1);
@@ -61,7 +80,9 @@ class CheapYellowDeviceV3{
 class ST7735 {
   public:
     static void create(uint16_t displayNumber,int8_t cs, int8_t dc, int8_t rst = -1, int8_t bl = 21) {
-      new Display(new GFXGeneric( new Adafruit_ST7735(cs, dc, rst), bl, 2),displayNumber);
+      auto tft = new Adafruit_ST7735(cs, dc, rst);
+      tft->initR(INITR_BLACKTAB); // Initialize the display
+      new Display(new GFXGeneric(tft, bl, 2), displayNumber);
     }
 };
 #endif
@@ -71,30 +92,24 @@ class ST7735 {
 class ST7789 {
   public:
     static void create(uint16_t displayNumber,int8_t cs, int8_t dc, int8_t rst = -1, int8_t bl = 21) {
-      new Display(new GFXGeneric( new Adafruit_ST7789(cs, dc, rst), bl, 2),displayNumber);
+      auto tft = new Adafruit_ST7789(cs, dc, rst);
+      tft->init(240, 320); // Initialize the display with standard dimensions
+      new Display(new GFXGeneric(tft, bl, 2), displayNumber);
     }
   };
 #endif
 
-#if __has_include(<Adafruit_SSD1306.h>)
-#include <Adafruit_SSD1306.h>
-class SSD1306 {
-  public:
-    static void create(uint16_t displayNumber,int8_t rst = -1, int8_t bl = 21) {
-      new Display(new GFXGeneric( new Adafruit_SSD1306(rst), bl, 2),displayNumber);
-    }
-};
-#endif
 
 #if __has_include(<Adafruit_ILI9341.h>)
 #include <Adafruit_ILI9341.h>
 class ILI9341 {
   public:
     static void create(uint16_t displayNumber,int8_t cs, int8_t dc, int8_t rst = -1, int8_t bl = 21) {
-      new Display(new GFXGeneric( new Adafruit_ILI9341(cs, dc, rst), bl, 2),displayNumber);
+      auto tft = new Adafruit_ILI9341(cs, dc, rst);
+      // ILI9341 auto-detects resolution (typically 240x320)
+      new Display(new GFXGeneric(tft, bl, 2), displayNumber);
     }
 };
-
 #endif
 
 #endif // __has_include(<Adafruit_GFX.h>)

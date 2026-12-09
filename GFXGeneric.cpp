@@ -22,16 +22,31 @@
 
 #if __has_include(<Adafruit_GFX.h>)
 #include "GFXGeneric.h"
-#include "Display.h"
+#include "DIAG.h"
+
 GFXGeneric::GFXGeneric(Adafruit_GFX *gfx, int16_t backLightPin, uint8_t textSize) : _gfx(gfx), _textSize(textSize), backLightPin(backLightPin) { 
     pinMode(backLightPin, OUTPUT);
     digitalWrite(backLightPin, HIGH);
-    // Calculate the maximum number of rows and columns based on the font size
-    _gfx->setTextSize(_textSize); // Set the text size to 2
-    _fontHeight = 8 * _textSize;  // actual font height is 8 * textSize
-    _fontWidth = 6 * _textSize;   // actual font width is 6 * textSize
+    // Calculate the maximum number of rows and columns based on the actual font size
+    _gfx->setTextSize(_textSize);
+    
+    // Measure the actual width and height of a character using getTextBounds
+    int16_t x, y;
+    _gfx->getTextBounds("W", 0, 0, &x, &y, &_fontWidth, &_fontHeight);
+    
+    // getTextBounds returns visible pixels only - add 1 pixel for inter-character spacing
+    // This matches Adafruit GFX's standard advance width calculation
+    _fontWidth += 1 * _textSize;
+    
+    DIAG("GFXGeneric DEBUG: gfx->width()=%d gfx->height()=%d", gfx->width(), gfx->height());
+    DIAG("GFXGeneric DEBUG: fontWidth (before)=%d fontHeight (before)=%d", _fontWidth - 1*_textSize, _fontHeight);
+    
     _maxRow = gfx->height() / _fontHeight;
     _maxColumn = gfx->width() / _fontWidth;
+
+    // Because of a historical off-by-one quirk in Adafruit GFX's font table, you must enable cp437(true) in setup() for those hex codes to match the standard chart:
+    _gfx->cp437(true);
+    DIAG("GFXGeneric: fontWidth=%d fontHeight=%d maxRow=%d maxColumn=%d", _fontWidth, _fontHeight, _maxRow, _maxColumn);
   }
 
   bool GFXGeneric::begin()  {
@@ -42,6 +57,7 @@ GFXGeneric::GFXGeneric(Adafruit_GFX *gfx, int16_t backLightPin, uint8_t textSize
   void GFXGeneric::clearNative()  {
    // DIAG("AF clearNative");
     _gfx->fillScreen(_defaultBackgroundColour);
+    if (backLightPin) digitalWrite(backLightPin, HIGH); // Ensure backlight is on after clearing
   }
 
   void GFXGeneric::setRowNative(uint8_t row)  {
@@ -52,7 +68,7 @@ GFXGeneric::GFXGeneric(Adafruit_GFX *gfx, int16_t backLightPin, uint8_t textSize
     _writeTextColour = _defaultTextColour;
     _gfx->setTextColor(_defaultTextColour, _defaultBackgroundColour);
     _underlined=false;
-    _gfx->fillRect(0, row * _fontHeight, _gfx->width(), _fontHeight, _defaultBackgroundColour);
+    //_gfx->fillRect(0, row * _fontHeight, _gfx->width(), _fontHeight, _defaultBackgroundColour);
     _gfx->setCursor(0, row * _fontHeight); // Ensure cursor is at the start of the row
   }
 
