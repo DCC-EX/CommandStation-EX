@@ -236,7 +236,8 @@ void NeoPixelSignal::action(){
         default:
             colour= redRGB; // default to red if unknown
     }
-     IODevice::writeAnalogue(id, colour>>8,true,colour & 0xFF); // Assuming colour is in 0xRRGGBB format    
+    RMFT2::killBlinkOnVpin(id);
+    IODevice::writeAnalogue(id, colour>>8,true,colour & 0xFF); // Assuming colour is in 0xRRGGBB format    
 }
 
 ServoSignal::ServoSignal(uint16_t id, VPIN servoPin,  
