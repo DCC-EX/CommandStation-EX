@@ -159,8 +159,43 @@ bool DCCDecoder::parse(DCCPacket &p) {
 	*/
       }
       break;
-    case 0xE0: // 111x-xxxx Config vars
+    case 0xE0: // 111x-xxxx Config vars (POM CV instructions)
+    {
+      if (p.len() >= 4) {
+        byte operation = instr[0] & 0xFC;
+        uint16_t cv = (((uint16_t)(instr[0] & 0x03) << 8) | instr[1]) + 1;
+
+        switch (operation) {
+        case 0xE4: // Read CV byte on main
+          if (Diag::SNIFFER)
+            DIAG(F("POM read loco=%d cv=%d"), addr, cv);
+          DCCQueue::scheduleDCCPacket(d, p.len()-1, 2, addr);
+          locoInfoChanged = true;
+          break;
+        case 0xE8: // Write CV bit on main
+          if (p.len() >= 5) {
+            byte bitData = instr[2];
+            byte bitNumber = bitData & 0x07;
+            bool bitValue = bitData & 0x08;
+            if (Diag::SNIFFER)
+              DIAG(F("POM bit loco=%d cv=%d bit=%d value=%d"), addr, cv, bitNumber, bitValue);
+            DCCQueue::scheduleDCCPacket(d, p.len()-1, 4, addr);
+            locoInfoChanged = true;
+          }
+          break;
+        case 0xEC: // Write CV byte on main
+          if (p.len() >= 5) {
+            byte value = instr[2];
+            if (Diag::SNIFFER)
+              DIAG(F("POM write loco=%d cv=%d value=%d"), addr, cv, value);
+            DCCQueue::scheduleDCCPacket(d, p.len()-1, 4, addr);
+            locoInfoChanged = true;
+          }
+          break;
+        }
+      }
       break;
+    }
     }
     return locoInfoChanged;
   }
