@@ -3,7 +3,9 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.6.6"
+#define VERSION "5.6.7"
+// 5.6.7  - Bugfix: Corrected neopixel signal stop blinking
+//        - Bugfix: Corrected ONBUTTON not preventing recursion
 // 5.6.6  - BugFix: Mega: RailCom cutout was broken after overload or DC
 // 5.6.5  - BugFix: Mega: RailCom cutout was too late
 // 5.6.4  - BugFix: Corrected decoding for F13 to F20

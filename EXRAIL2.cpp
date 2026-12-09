@@ -1439,7 +1439,8 @@ case sigtypeNEOPIXEL:
     auto signal2=getSignalSlot(sigslot+1);
     auto colour_B=signal2.redpin;
     if (rag==SIGNAL_AMBER) colour_B=signal2.amberpin;
-    if (rag==SIGNAL_GREEN) colour_B=signal2.greenpin; 
+    if (rag==SIGNAL_GREEN) colour_B=signal2.greenpin;
+    killBlinkOnVpin(id);
     IODevice::writeAnalogue(id, colour_RG,true,colour_B);
     return; 
   }
