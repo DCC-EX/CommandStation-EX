@@ -260,8 +260,12 @@ void EXNetwork::udpNodeMulticast(const char *buffer) {
 
 EXNetworkClient EXNetwork::acceptWebInput() {
   if (! isUp()) return EXNetworkClient();
-#if defined(ARDUINO_ARCH_ESP32) && defined(ETHERNET_CS_PIN)
-  if (exNetworkUsingEthernet && EthernetInterface::needsWebServerRestart()) {
+#if defined(ETHERNET_CS_PIN)
+#ifdef ARDUINO_ARCH_ESP32
+   if (exNetworkUsingEthernet && EthernetInterface::needsWebServerRestart()) {
+#else
+  if (EthernetInterface::needsWebServerRestart()) {
+#endif
     DIAG(F("Restarting W5500 webServer listener on port 80"));
     webServer.begin();
   }
@@ -296,7 +300,7 @@ bool EXNetwork::processOneUdpPacket() {
 
   // Pass node traffic to NodeManager
   if (packet->port == NODE_PORT) {
-    NodeManager::parse(packet->data);
+    NodeManager::parse(packet->data, packet->remoteIP);
     return true;
   }
 
@@ -439,9 +443,11 @@ void EXNetwork::teardown() {
     ++udpGeneration;
   }
   // Stop all locos. This broadcasts speed 1 (estop) and sets all reminders to speed 1.
-  udpImmediate = true;
-  DCC::setThrottle(0, 1, 1);
-  udpImmediate = false;
+  //udpImmediate = true;
+  //DCC::setThrottle(0, 1, 1);
+  //udpImmediate = false;
+  // Stop locos safely without forcing synchronous SPI transmissions during network shutdown
+  DCC::estopAll();
   if (isUp()) {
     _SHIM_::stopUDPListeners();
     _SHIM_::stopUDPTx();

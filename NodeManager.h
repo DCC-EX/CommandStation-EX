@@ -25,6 +25,11 @@
 #include "FSH.h"
 #include "StringBuffer.h"
 #include "IODevice.h"
+#include <IPAddress.h>
+
+#ifndef NODE_OFFLINE_TIMEOUT_MS
+#define NODE_OFFLINE_TIMEOUT_MS 135000UL
+#endif
 
 class OtherNode {
     public:
@@ -33,6 +38,9 @@ class OtherNode {
         uint16_t hashLo;
         uint16_t hashHi;
         unsigned long lastSeenMs;
+        uint8_t resyncAttempts;
+        uint8_t slot;
+        bool online;
         OtherNode * next;
 };
 
@@ -65,7 +73,10 @@ class NodeManager {
         static void castVpin(VPIN vpin, int16_t count,int16_t value, int16_t param1, int16_t param2);
         static void castSensorChange(char cmd, VPIN vpin);
         static void castTurnoutChange(uint16_t id, bool thrown);
-        static void parse(byte * cmd);
+        static void parse(byte * cmd, const IPAddress &senderIP = IPAddress(0, 0, 0, 0));
+        static uint8_t getCurrentSenderSlot();
+        static bool isSlotOnline(uint8_t slot);
+        static void setStatusBaseVpin(int16_t baseVpin);
         static bool isEnabled();
         static OtherNode * firstOtherNode;
         static void shareNodeNameToCS();
@@ -74,6 +85,7 @@ class NodeManager {
         static uint32_t computeLocalStateHash();
         static void loop();
         static void SODReset();
+        static void showNodes(Print *stream);
 
    private:
         static bool enabled;

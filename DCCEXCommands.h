@@ -288,8 +288,10 @@ ZZ_nodoc(D,WIFI,OFF) // Disable WiFi diagnostics
 // ZZ(D,ETHERNET,onoff) // set Ethernet diagnostics ON or OFF
 ZZ_nodoc(D,ETHERNET,ON) // Enable Ethernet diagnostics
         Diag::ETHERNET = true;
+        DIAG(F("Ethernet diagnostics enabled"));
 ZZ_nodoc(D,ETHERNET,OFF) // Disable Ethernet diagnostics 
         Diag::ETHERNET = false;
+        DIAG(F("Ethernet diagnostics disabled"));
 // ZZ(D,WIT,onoff) // set WiThrottle diagnostics ON or OFF
 ZZ_nodoc(D,WIT,ON) // Enable WiThrottle diagnostics
         Diag::WITHROTTLE = true;
@@ -305,6 +307,8 @@ ZZ_nodoc(D,NODE,ON) // @V6 Enable Node diagnostics
         Diag::NODE = true;
 ZZ_nodoc(D,NODE,OFF) // @V6 Disable Node diagnostics 
         Diag::NODE = false;
+ZZ(D,NODE,SHOW) // @V6 Show Node status table
+        NodeManager::showNodes(stream);
 ZZ(D,ANOUT,vpin,position) // Deprecated - use `<z vpin position>`
         IODevice::writeAnalogue(vpin,position,0);
 ZZ(D,ANOUT,vpin,position,profile) // Deprecated - use  `<z vpin position profile>`
@@ -483,16 +487,22 @@ ZZ(C,NETWORK,DEFAULT) // @V6Set WiFi and Ethernet to default settings
 
 // ZZ(C,ETHERNET,onoff) // Enable ethernet ON or OFF 
 ZZ_nodoc(C,ETHERNET,OFF) // Disable Ethernet
-        CHECK(stream==&USB_SERIAL, Ethernet can only be disabled from USB Serial)
-        EXNetworkPreferences::enableEthernet(false);
-				EXNetwork::teardown();
-				EXNetwork::setup();
+  CHECK(stream==&USB_SERIAL, Ethernet can only be disabled from USB Serial)
+  if (EXNetworkPreferences::getEthernetEnabled()) {
+    EXNetworkPreferences::enableEthernet(false);
+    EXNetwork::teardown();
+    EXNetwork::setup();
+  }
 ZZ_nodoc(C,ETHERNET,ON) // Enable Ethernet
-        EXNetworkPreferences::enableEthernet(true);
-        EXNetworkPreferences::saveThrottleNode(true);
-        EXNetwork::teardown();
-        EXNetwork::setup();
-        if (EXNetwork::isUp()) startupLoopCounter = 0;
+  if (!EXNetworkPreferences::getEthernetEnabled() || !EthernetInterface::isUp()) {
+    if (!EXNetworkPreferences::getEthernetEnabled()) {
+      EXNetworkPreferences::enableEthernet(true);
+      EXNetworkPreferences::saveThrottleNode(true);
+    }
+    EXNetwork::teardown();
+    EXNetwork::setup();
+      if (EXNetwork::isUp()) startupLoopCounter = 0;
+  }
 ZZ(D,ETHERNET,SHOW) // @V6 Show Ethernet status
   EXNetworkPreferences::dump(stream);
 

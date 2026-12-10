@@ -164,6 +164,7 @@ void Turnout::setRamDescription(const char *desc) {
     Turnout *best = nullptr;
     for (Turnout *tt = _firstTurnout; tt; tt = tt->_nextTurnout) {
       if (tt->isHidden()) continue;
+      if (tt->isRemote() && !NodeManager::isSlotOnline(tt->getOwnerSlot())) continue;
       uint16_t id = tt->getId();
       if ((first || id > prevId) && (!best || id < best->getId())) best = tt;
     }

@@ -83,7 +83,11 @@ bool EthernetInterface::transmitUDP(const IPAddress &ip, uint16_t port,
     return true;
   }
 #endif
-  return udpTx.endPacket();
+  const bool ok = udpTx.endPacket() != 0;
+#if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
+  Ethernet.schedule();
+#endif
+  return ok;
 }
 
 #if defined(ETHERNET_CS_PIN)
@@ -251,7 +255,7 @@ bool EthernetInterface::receiveUDPPacket() {
 				continue;
 		  }
       const IPAddress remoteIP = listener.udp.remoteIP();
-      if (remoteIP != getIPAddress())
+      if (remoteIP != getIPAddress() && remoteIP != Ethernet.localIP())
         EXNetworkUdp::addPacket(true, remoteIP, listener.port, packetBuffer, length);
       gotPacket = true;
       break;
@@ -322,17 +326,23 @@ bool EthernetInterface::setup()
   digitalWrite(ETHERNET_RST_PIN, HIGH);
   delay(50);
 #endif
+  Ethernet.init(ETHERNET_CS_PIN);
   SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
   W5100.writeMR(0x80);
   SPI.endTransaction();
-  delay(10);
+  delay(50);
   DIAG(F("CS:%d"), ETHERNET_CS_PIN);
   Ethernet.init(ETHERNET_CS_PIN);
   ethernetInitialized = true;
+  const unsigned long hwWaitStarted = millis();
+  while (Ethernet.hardwareStatus() == EthernetNoHardware &&
+         millis() - hwWaitStarted < 1000) {
+    delay(50);
+  }
   const unsigned long linkWaitStarted = millis();
   while (Ethernet.hardwareStatus() != EthernetNoHardware &&
          Ethernet.linkStatus() == LinkOFF &&
-         millis() - linkWaitStarted < 3000) {
+         millis() - linkWaitStarted < 5000) {
     delay(100);
   }
   if (Ethernet.hardwareStatus() != EthernetNoHardware &&
@@ -356,14 +366,18 @@ bool EthernetInterface::setup()
     return true;
   }
 #else
-  if (Ethernet.begin(mac)==0) {
+  if (Ethernet.begin(mac, 10000, 4000)==0) {
+    delay(500);
+  }
+  if (Ethernet.localIP() == IPAddress(0, 0, 0, 0) && Ethernet.begin(mac, 10000, 4000)==0) {
 #ifdef ETHERNET_CS_PIN
     if (Ethernet.hardwareStatus() == EthernetNoHardware) {
       DIAG(F("Ethernet hardware not found"));
+    return false;
     }
 #endif
     LCD(4,F("IP: No DHCP"));
-    return false;
+    return true;
   }
 #endif
 #endif
@@ -388,25 +402,35 @@ bool EthernetInterface::setup()
 }
 
 void EthernetInterface::setupMDNS() {
+#if !(__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   mdns.begin(getIPAddress(), EXNetworkPreferences::getHostName());
+#endif
 }
 
 void EthernetInterface::addService(const char *name, const char *proto, uint16_t port) {
+#if !(__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   auto ptype= MDNSServiceTCP;
   if (strcmp(proto, "udp") == 0) ptype = MDNSServiceUDP;
   
   if (!mdns.addServiceRecord(name, port ,ptype)) {
     DIAG(F("addService failed %s %s %d"), name, proto, port);
   }
+#else
+  (void)name; (void)proto; (void)port;
+#endif
 }
 
 void EthernetInterface::addServiceTxt(const char *name, const char *proto, const char *key, const char *value) {
+#if !(__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   auto serviceProto = MDNSServiceTCP;
   if (strcmp(proto, "udp") == 0) serviceProto = MDNSServiceUDP;
 
   if (!mdns.addTextRecord(name, serviceProto, key, value)) {
     DIAG(F("addServiceTxt failed %s=%s"), key, value);
   }
+#else
+  (void)name; (void)proto; (void)key; (void)value;
+#endif
 }
 
 IPAddress EthernetInterface::getIPAddress() {
@@ -416,13 +440,16 @@ IPAddress EthernetInterface::getIPAddress() {
 void EthernetInterface::teardown() {
   connected = false;
   if (ethernetInitialized) {
+#if !defined(ETHERNET_CS_PIN)
     mdns.end();
+#endif
+    stopUDPListeners();
+    stopUDPTx();
 #if defined(ETHERNET_CS_PIN)
     SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
     W5100.writeMR(0x80);
     SPI.endTransaction();
     delay(10);
-    SPI.end();
 #endif
     ethernetInitialized = false;
   }
@@ -437,7 +464,12 @@ void EthernetInterface::teardown() {
 
 void EthernetInterface::loop()
 {
-   if (!connected) {
+  static bool warnedAboutLink = false;
+  static uint32_t linkOffCandidateSince = 0;
+  static uint32_t linkOnCandidateSince = 0;
+  const uint32_t now = millis();
+  if (!connected) {
+    if (!EXNetworkPreferences::getEthernetEnabled()) return;
 #ifdef ETHERNET_CS_PIN
     if (Ethernet.linkStatus() == LinkON) {
       byte mac[6];
@@ -447,7 +479,13 @@ void EthernetInterface::loop()
       Ethernet.begin(mac, myIP);
       connected = true;
 #else
-      if (Ethernet.begin(mac) != 0) connected = true;
+    static uint32_t lastDhcpRetryMs = 0;
+    if (millis() - lastDhcpRetryMs >= 5000UL) {
+      lastDhcpRetryMs = millis();
+      if (Ethernet.begin(mac, 3000, 1000) != 0 && Ethernet.localIP() != IPAddress(0, 0, 0, 0)) {
+       connected = true;
+      }
+    }
 #endif
     }
 #endif
@@ -459,38 +497,81 @@ void EthernetInterface::loop()
 		}
 #endif
     if (connected) {
+      warnedAboutLink = false;
+      linkOffCandidateSince = 0;
+      linkOnCandidateSince = 0;
       LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
       DIAG(F("Ethernet link restored, IP %s"), Ethernet.localIP().toString().c_str());
+      udpMdns.stop();
       EXNetwork::restartNetworkServices();
+      setupMDNS();
     }
     return;
   }
       
-    static bool warnedAboutLink=false;
     if (Ethernet.linkStatus() == LinkOFF){
-        if (warnedAboutLink) return;
+    linkOnCandidateSince = 0;
+    if (!warnedAboutLink) {
+      if (linkOffCandidateSince == 0) linkOffCandidateSince = now;
+      else if (now - linkOffCandidateSince >= 500UL) {
         DIAG(F("Ethernet link OFF"));
-        warnedAboutLink=true;
+        warnedAboutLink = true;
+      }
+    }
         return;
     }
+    linkOffCandidateSince = 0;
     
     // link status must be ok here 
     if (warnedAboutLink) {
+    if (linkOnCandidateSince == 0) {
+      linkOnCandidateSince = now;
+      return;
+    }
+    if (now - linkOnCandidateSince < 1000UL) return;
       DIAG(F("Ethernet link RESTORED"));
       warnedAboutLink=false;
-    } 
+      linkOnCandidateSince = 0;
+#ifdef ETHERNET_CS_PIN
+      byte mac[6];
+      DCCTimer::getSimulatedMacAddress(mac);
+#ifdef IP_ADDRESS
+      static IPAddress myIP(IP_ADDRESS);
+      Ethernet.begin(mac, myIP);
+#else
+      if (Ethernet.begin(mac, 5000, 2000) == 0 || Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
+        connected = false;
+        return;
+      }
+#endif
+#endif
+    LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
+    udpMdns.stop();
+    EXNetwork::restartNetworkServices();
+    setupMDNS();
+  } 
+
+  if (Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
+    connected = false;
+    return;
+  } 
     
+#if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
+  Ethernet.schedule();
+  receiveUDPPacket();
+  return;
+#endif
+
     // Always do this because we don't want traffic to intefere with being found!
     mdns.run();
     
     switch (Ethernet.maintain()) {
     case DHCP_CHECK_RENEW_FAIL:
         DIAG(F("Ethernet Error: renewed fail"));
-        connected=false;
         return;
     case DHCP_CHECK_REBIND_FAIL:
         DIAG(F("Ethernet Error: rebind fail"));
-        connected=false;
+        connected = false;
         return;
     default:
         break;

@@ -168,6 +168,7 @@ uint32_t Sensor::hashOwnedStates(uint32_t hash) {
       if (s->id <= 0) continue;
       if (!s->tellJMRI) continue;
       if (s->vpin == 0 && !s->acceptREMOTE) continue; // Local-only sensor (not shared)
+      if (s->acceptREMOTE && !NodeManager::isSlotOnline(s->ownerSlot)) continue;
       if ((isFirst || s->id > lastId) && (!lowest || s->id < lowest->id)) lowest = s;
     }
     if (!lowest) break;
@@ -239,6 +240,7 @@ Sensor::Sensor(int id, VPIN vpin, bool pullUp){
   tellEXRAIL=false;
   acceptREMOTE=false;
 
+  ownerSlot=0;
   active = 0;
   inputState = 0;
   latchDelay = minReadCount;
@@ -353,6 +355,7 @@ void Sensor::updateRemoteJMRISensor(VPIN id, bool activate){
   // force it to accept us and rebroadcast to throttles
   ss->acceptREMOTE=true;
   ss->tellJMRI=true;
+  ss->ownerSlot = NodeManager::getCurrentSenderSlot();
   if (ss->vpin) IODevice::write(ss->vpin, activate,false);
   if (ss->inputState != activate) {
     ss->inputState = activate;

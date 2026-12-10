@@ -83,6 +83,7 @@ private:
   int id;
   VPIN vpin;
   uint8_t latchDelay;
+  uint8_t ownerSlot;
   Sensor *nextSensor;
   
   
