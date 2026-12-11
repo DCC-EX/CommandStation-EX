@@ -24,6 +24,7 @@
 #if defined(ARDUINO_ARCH_ESP32)
 
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <mbedtls/md.h>
 #include <mbedtls/pkcs5.h>
 #include <mbedtls/version.h>
@@ -357,11 +358,18 @@ void EthernetOTAClass::runUpdate() {
   if (startCallback) startCallback();
   uint32_t written = 0;
   uint32_t lastData = millis();
+  uint32_t lastYield = millis();
   uint8_t buffer[1460];
 
   while (!Update.isFinished() && client.connected()) {
+    if (millis() - lastYield >= 100) {
+      lastYield = millis();
+      esp_task_wdt_reset();
+      delay(1);
+    }
+
     if (!client.available()) {
-      if (millis() - lastData > 10000) {
+      if (millis() - lastData > 30000) {
         Update.abort();
         if (errorCallback) errorCallback(OTA_RECEIVE_ERROR);
         client.stop();
@@ -379,6 +387,9 @@ void EthernetOTAClass::runUpdate() {
     if (!received) continue;
     size_t stored = Update.write(buffer, received);
     if (stored != received) {
+      DIAG(F("EthernetOTA write failed at %lu/%lu (stored %u != %u, err %u)"),
+           (unsigned long)written, (unsigned long)updateSize, (unsigned)stored, (unsigned)received, Update.getError());
+      Update.printError(USB_SERIAL);
       Update.abort();
       if (errorCallback) errorCallback(OTA_RECEIVE_ERROR);
       client.stop();
@@ -386,7 +397,10 @@ void EthernetOTAClass::runUpdate() {
       return;
     }
     written += stored;
-    client.print(String(stored));
+    char ackBuf[12];
+    int ackLen = snprintf(ackBuf, sizeof(ackBuf), "%u", (unsigned)stored);
+    client.write((const uint8_t *)ackBuf, ackLen);
+    client.flush();
   }
 
   if (Update.end() && written == static_cast<uint32_t>(updateSize)) {

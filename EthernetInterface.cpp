@@ -402,35 +402,25 @@ bool EthernetInterface::setup()
 }
 
 void EthernetInterface::setupMDNS() {
-#if !(__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   mdns.begin(getIPAddress(), EXNetworkPreferences::getHostName());
-#endif
 }
 
 void EthernetInterface::addService(const char *name, const char *proto, uint16_t port) {
-#if !(__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   auto ptype= MDNSServiceTCP;
   if (strcmp(proto, "udp") == 0) ptype = MDNSServiceUDP;
   
   if (!mdns.addServiceRecord(name, port ,ptype)) {
     DIAG(F("addService failed %s %s %d"), name, proto, port);
   }
-#else
-  (void)name; (void)proto; (void)port;
-#endif
 }
 
 void EthernetInterface::addServiceTxt(const char *name, const char *proto, const char *key, const char *value) {
-#if !(__has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN))
   auto serviceProto = MDNSServiceTCP;
   if (strcmp(proto, "udp") == 0) serviceProto = MDNSServiceUDP;
 
   if (!mdns.addTextRecord(name, serviceProto, key, value)) {
     DIAG(F("addServiceTxt failed %s=%s"), key, value);
   }
-#else
-  (void)name; (void)proto; (void)key; (void)value;
-#endif
 }
 
 IPAddress EthernetInterface::getIPAddress() {
@@ -558,6 +548,7 @@ void EthernetInterface::loop()
     
 #if __has_include("STM32Ethernet.h") && !defined(ETHERNET_CS_PIN)
   Ethernet.schedule();
+  mdns.run();
   receiveUDPPacket();
   return;
 #endif

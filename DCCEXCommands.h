@@ -494,7 +494,11 @@ ZZ_nodoc(C,ETHERNET,OFF) // Disable Ethernet
     EXNetwork::setup();
   }
 ZZ_nodoc(C,ETHERNET,ON) // Enable Ethernet
+#ifdef HAS_ETHERNET
   if (!EXNetworkPreferences::getEthernetEnabled() || !EthernetInterface::isUp()) {
+#else
+  if (!EXNetworkPreferences::getEthernetEnabled() || !EXNetwork::isUp()) {
+#endif
     if (!EXNetworkPreferences::getEthernetEnabled()) {
       EXNetworkPreferences::enableEthernet(true);
       EXNetworkPreferences::saveThrottleNode(true);
