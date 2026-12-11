@@ -3,10 +3,11 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.9.29"
+#define VERSION "5.9.30"
+// 5.9.30 - Fix neopixel signal bug (not resetting blink) 
 //        - <I > node turntable updates from Springlake via discord
 //        - <D SHARE> will kick off node sharing sequence for testing
-// 5.8.29 - fix display share screen 0 bug
+// 5.9.29 - fix display share screen 0 bug
 //        - EXRAIL fix to allow use of NVS in activate/deactivate type commands
 //        - Wifi/Ethernet fast ignore own broadcasts without queueing 
 //        - DOD sequence added Display sharing
