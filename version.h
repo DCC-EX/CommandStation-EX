@@ -5,6 +5,8 @@
 
 #define VERSION "5.9.30"
 // 5.9.30 - Fix neopixel signal bug (not resetting blink) 
+//        - move [ESP32-IDF5] to use espressif @ ~8.0.0
+//          ensures complete toolchain is at IDF5
 //        - <I > node turntable updates from Springlake via discord
 //        - <D SHARE> will kick off node sharing sequence for testing
 // 5.9.29 - fix display share screen 0 bug
