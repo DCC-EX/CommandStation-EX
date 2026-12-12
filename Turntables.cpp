@@ -199,7 +199,6 @@ void Turntable::shareNodesToCS() {
     if (type==TURNTABLE_REMOTE) return;
     NodeManager::cast(F("<I %d %d \"%s\">"), id,homeAngle, description);
     for (auto pp=_firstPosition; pp != nullptr; pp = pp->next)
-      if (pp->index)NodeManager::cast(F("<I %d %d %d \"%s\">"), id, pp->index, pp->angle, pp->description);
-    NodeManager::cast(F("<i %d %d %d>"), id, position, moving);  
+      if (pp->index)NodeManager::cast(F("<I %d %d %d %d \"%s\">"), id, pp->index, pp->exttData, pp->angle, pp->description);
+  NodeManager::cast(F("<i %d %d %d>"), id, position, moving);  
   }
-  
