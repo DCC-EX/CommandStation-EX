@@ -1,5 +1,6 @@
 /*
  *  © 2026 Chris Harlow
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *
  *  This file is part of DCC-EX
@@ -117,6 +118,11 @@ ZZ(N,name,ipAddress) // Node name and IP address from CS
   CHECKQ(name)
   CHECKQ(ipAddress)
   NodeManager::addOtherNode(q_name,q_ipAddress);
+
+ZZ(n,name,ipAddress,hashLo,hashHi) // 60s node heartbeat + state sync hash
+ CHECKQ(name)
+ CHECKQ(ipAddress)
+ NodeManager::onHeartbeat(q_name,q_ipAddress,(uint16_t)hashLo,(uint16_t)hashHi);
 
 ZZ(i,id,position,action) // Turntable position update from node (lower i to avoid clash with shared) 
   Turntable::setPosition(id,position,action,false);

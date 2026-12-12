@@ -2,6 +2,7 @@
  *  © 2021 Neil McKechnie
  *  © 2020-2021 Harald Barth
  *  © 2020-2021 Chris Harlow
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *  
  *  This file is part of Asbelos DCC API
@@ -58,6 +59,7 @@ class Sensor{
     static void printAllQid(Print *stream);
     static void printAllQidid(Print* stream);
     static void shareNodesToCS();
+    static uint32_t hashOwnedStates(uint32_t hash);
     static void updateRemoteSensor(VPIN vpin, bool activate);
     static void updateRemoteJMRISensor(VPIN vpin, bool activate);
     
@@ -81,6 +83,7 @@ private:
   int id;
   VPIN vpin;
   uint8_t latchDelay;
+  uint8_t ownerSlot;
   Sensor *nextSensor;
   
   

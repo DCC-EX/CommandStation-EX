@@ -4,6 +4,7 @@
  *  © 2021 Fred Decker
  *  © 2020-2021 Harald Barth
  *  © 2020-2021 Chris Harlow
+ *  © 2026 Herb Morton
  *  © 2013-2016 Gregg E. Berman
  *  All rights reserved.
  *  
@@ -121,7 +122,8 @@
   //  type should be placed in the virtual function setClosedInternal(bool) which is
   //  called from here.
   /* static */ bool Turnout::setClosed(uint16_t id, bool closeFlag, bool nodeCast) { 
-    if (nodeCast) NodeManager::cast(F("<H %d %d>"), id, closeFlag ? 0 : 1);
+    //if (nodeCast) NodeManager::cast(F("<H %d %d>"), id, closeFlag ? 0 : 1);
+    if (nodeCast) NodeManager::castTurnoutChange(id, !closeFlag);
     Turnout *tt = Turnout::get(id);
     if (!tt) tt=VpinTurnout::create(id,0, closeFlag);
     tt->_turnoutData.closed = closeFlag;
@@ -153,6 +155,28 @@ void Turnout::setRamDescription(const char *desc) {
       NodeManager::cast(F("<H %d %d \"%s\">"),tt->getId(), tt->isThrown(), tdesc);
     } 
   }
+
+/* static */ uint32_t Turnout::hashOwnedStates(uint32_t hash) {
+  // Hash all visible turnouts (local + remote) in ascending ID order so all nodes match
+  uint16_t prevId = 0;
+  bool first = true;
+  while (true) {
+    Turnout *best = nullptr;
+    for (Turnout *tt = _firstTurnout; tt; tt = tt->_nextTurnout) {
+      if (tt->isHidden()) continue;
+      if (tt->isRemote() && !NodeManager::isSlotOnline(tt->getOwnerSlot())) continue;
+      uint16_t id = tt->getId();
+      if ((first || id > prevId) && (!best || id < best->getId())) best = tt;
+    }
+    if (!best) break;
+    prevId = best->getId();
+    first = false;
+    hash = (hash ^ (prevId & 0xFF)) * 16777619UL;
+    hash = (hash ^ (prevId >> 8)) * 16777619UL;
+    hash = (hash ^ (best->isThrown() ? 1 : 0)) * 16777619UL;
+  }
+  return hash;
+}
 
 /*************************************************************************************
  * ServoTurnout - Turnout controlled by servo device.

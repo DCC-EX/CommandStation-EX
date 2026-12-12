@@ -1,6 +1,7 @@
 /*
  *  © 2021 Neil McKechnie
  *  © 2021 Harald Barth
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *  
  *  This file is part of DCC++EX API
@@ -272,6 +273,11 @@ bool IODevice::isSharedWrite(VPIN vpin1, int16_t count) {
 }
 #endif
 
+uint32_t IODevice::hashSharedVpins(uint32_t hash) {
+  // SHARED_WRITE_VPINS are declared only on the owning node; global hash covers Turnouts + JMRI Sensors
+  return hash;
+}
+
 // Write value to virtual pin(s).  If multiple devices are allocated the same pin
 //  then only the first one found will be used.
 //  tellNodes is used to avoid recursive node broadcasts and to allow updates to be propagated to other nodes.
@@ -436,7 +442,7 @@ bool IODevice::checkNoOverlap(VPIN firstPin, uint8_t nPins,
       } 
     }
     // Check for overlapping I2C address
-    if (i2cAddress && dev->_I2CAddress==i2cAddress) {
+    if (i2cAddress && dev->_I2CAddress.operator==(i2cAddress)) {
       if (!silent) DIAG(F("WARNING HAL Overlap. i2c Addr %s ignored."),i2cAddress.toString());
       return false;
     } 

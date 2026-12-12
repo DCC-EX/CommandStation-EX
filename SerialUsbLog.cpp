@@ -1,6 +1,7 @@
 /*
  *  © 2026 Chris Harlow
  *  © 2026 Paul M. Antoine
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *
  *  This file is part of DCC-EX CommandStation-EX
@@ -58,19 +59,28 @@
 
 // Log buffer size. You you have RAM to spare on these devices, so feel free to bump this.
   // Keep it sensible; very large buffers make /dump and filter operations heavier.
-  #ifndef LOG_BUFFER
-    #define LOG_BUFFER 8192
-  #endif
+	#ifndef LOG_BUFFER
+	#if defined(ARDUINO_ARCH_ESP32)
+		#define LOG_BUFFER 16384
+	#else
+		#define LOG_BUFFER 8192
+	#endif
+	#endif
 
   // Maximum bytes returned per /log request (upper safety bound)
   #ifndef LOG_CHUNK_MAX
-    #define LOG_CHUNK_MAX 1000
-  #endif
+	#if defined(ETHERNET_CS_PIN)
+		#define LOG_CHUNK_MAX 1000
+	#else
+		#define LOG_CHUNK_MAX 2048
+	#endif
+	#endif
 
 // Global instance
 SerialUsbLog SerialLog(LOG_BUFFER);
 StringBuffer dummyClient(2048); // buffering client for response construction
 
+#ifdef HAS_EXNETWORK
 // --------------------------- Small helpers (ESP32 only) ---------------------------
 
 static inline bool startsWithNoCase(const String& s, const char* prefix) {
@@ -148,6 +158,16 @@ static void drainHttpHeaders(Client& client) {
   }
 }
 
+static inline void finishHttpClient(Client& client) {
+#if defined(ETHERNET_CS_PIN)
+  if (client) {
+    client.flush();
+  }
+#endif
+  client.stop();
+}
+#endif // HAS_EXNETWORK
+
 /**
  * Constructor
  * @param len Maximum length of the log buffer
@@ -161,6 +181,7 @@ SerialUsbLog::SerialUsbLog(const uint16_t len) {
   _seq_write = 0;
   _timestampPending = true; // first write will trigger timestamp
 
+#ifdef HAS_EXNETWORK
   // Add static pages to the log page list
   #define _PAGE(href,name,displayName ...) \
   extern const unsigned char name##_gz[]; \
@@ -179,7 +200,7 @@ SerialUsbLog::SerialUsbLog(const uint16_t len) {
     #ifdef MOTOR_SHIELD_TYPE
       _PAGE("/Roster.html",Roster_html,"Roster Editor")
     #endif
-
+#endif  // HAS_EXNETWORK
 }
 
 /**
@@ -187,9 +208,16 @@ SerialUsbLog::SerialUsbLog(const uint16_t len) {
  */
 size_t SerialUsbLog::write(uint8_t b) {
   Serial.write(b);
+#if defined(ARDUINO_ARCH_ESP32)
+  static portMUX_TYPE logMux = portMUX_INITIALIZER_UNLOCKED;
+  portENTER_CRITICAL(&logMux);
+#endif
   if (_timestampPending) {
     auto timestamp = millis();
     shoveToBuffer('[');
+    shoveToBuffer((timestamp / 10000000) % 10 + '0');
+    shoveToBuffer((timestamp / 1000000) % 10 + '0');
+    shoveToBuffer((timestamp / 100000) % 10 + '0');
     shoveToBuffer((timestamp / 10000) % 10 + '0');
     shoveToBuffer((timestamp /  1000) % 10 + '0');
     shoveToBuffer((timestamp /   100) % 10 + '0');
@@ -201,6 +229,9 @@ size_t SerialUsbLog::write(uint8_t b) {
   // Store directly (no translation)
   shoveToBuffer(b);
   _timestampPending = b=='\n';
+#if defined(ARDUINO_ARCH_ESP32)
+  portEXIT_CRITICAL(&logMux);
+#endif
   return 1;
 }
 
@@ -218,7 +249,7 @@ void SerialUsbLog::shoveToBuffer(uint8_t b) {
     _pos_write = 0;
   }
   _buffer[_pos_write++] = b;
-  _seq_write++;
+  _seq_write = _seq_write + 1;
 
 // #if defined(ARDUINO_ARCH_ESP32)
 //   portEXIT_CRITICAL(&_mux);
@@ -323,6 +354,7 @@ int SerialUsbLog::peek() {
   return Serial.peek();
 }
 
+#ifdef HAS_EXNETWORK
 const char jsHeader[] PROGMEM = 
   "HTTP/1.1 200 OK\r\n"
   "Content-Type: text/javascript; charset=utf-8\r\n"
@@ -345,9 +377,9 @@ LogPage::LogPage(const String& _path, const unsigned char * _data, size_t _len,
     cacheControl = "public, max-age=86400";
   }
 
-  next=first;
-  first=this;
-}
+      next=first;
+      first=this;
+    }
 
 void LogPage::render(Print* stream) {
   if (stream==nullptr) return;
@@ -370,7 +402,7 @@ void LogPage::render(Print* stream) {
   // Send compressed data directly
   for (size_t i = 0; i < content_len; i++) {
       stream->write(pgm_read_byte(&content[i]));
-  }
+    }
 }
 
 
@@ -418,12 +450,13 @@ void SerialUsbLog::loop() {
     DIAG(F("POST /savenvs"));
     // Handle POST request to NVSTable save endpoint.
     // Preferred format is id=value pairs, values may be int or string.
-    String body = client.readStringUntil('\0'); // Read until end of stream 
-    DIAG(F("POST body: %s"), body.c_str());
+    String body = client.readStringUntil(';'); // Read until end of stream // Terminated with ';' by script3.js
+    //DIAG(F("POST body: %s"), body.c_str());
     auto headerEnd = body.indexOf("\r\n\r\n");
     if (headerEnd >= 0) {
       body = body.substring(headerEnd + 4); // Skip past headers
     }
+    body.trim();
     DIAG(F("POST data: %s"), body.c_str());
     
     // read id=value, id="value" pairs from the full body.
@@ -432,21 +465,22 @@ void SerialUsbLog::loop() {
       body.toCharArray(changes, sizeof(changes));
       NVSTable::applyChanges(changes,false);
     }
-    client.print(
+		client.print(
       "HTTP/1.1 200 OK\r\n"
-      "Content-Type: text/plain; charset=utf-8\r\n"
-      "Cache-Control: no-store\r\n"
+				"Content-Type: text/plain; charset=utf-8\r\n"
+				"Cache-Control: no-store\r\n"
       "Connection: close\r\n\r\n"
     );
-    client.stop();
+    finishHttpClient(client);
     return;
   }
 
   if (method == "POST" && path == "/parse") {
-    String body = client.readStringUntil('\0');
+    String body = client.readStringUntil('>');
     auto headerEnd = body.indexOf("\r\n\r\n");
     if (headerEnd >= 0) body = body.substring(headerEnd + 4);
     body.trim();
+    if (body.length() > 0 && body[0] == '<') body += '>';
     DIAG(F("POST /parse %s"), body.c_str());
     DCCEXParser::parse(&USB_SERIAL, body.c_str());
     client.print(
@@ -455,7 +489,7 @@ void SerialUsbLog::loop() {
       "Cache-Control: no-store\r\n"
       "Connection: close\r\n\r\n"
     );
-    client.stop();
+    finishHttpClient(client);
     return;
   }
 
@@ -464,7 +498,7 @@ void SerialUsbLog::loop() {
         "HTTP/1.1 405 Method Not Allowed\r\n"
         "Connection: close\r\n\r\n"
       );
-      client.stop();
+      finishHttpClient(client);
       return;
     }
 
@@ -481,27 +515,53 @@ void SerialUsbLog::loop() {
     
     // Compute next seq (for header) using the same logic as streamOutFrom.
     uint32_t writeSeq = SerialLog.getWriteSeq();
+    //uint32_t from = (fromParam < 0) ? writeSeq : (uint32_t)fromParam;
     uint32_t earliest = (writeSeq > (uint32_t)_bufferSize) ? (writeSeq - (uint32_t)_bufferSize) : 0;
     uint32_t start = from;
-    if (start < earliest) start = earliest;
-    if (start > writeSeq) start = writeSeq;
+		bool wrapped = false;
+		if (start < earliest) {
+			start = earliest;
+			wrapped = true;
+			// Advance to the start of the next complete line so we never start mid-line
+			while (start < writeSeq) {
+				uint32_t pos = start % (uint32_t)_bufferSize;
+				start++;
+				if (_buffer[pos] == '\n') break;
+			}
+		}
+		if (start > writeSeq) start = writeSeq;
     uint32_t avail = writeSeq - start;
     if (avail > (uint32_t)chunk) avail = (uint32_t)chunk;
+
+		// Scan backward from the end of the chunk to align
+		// the payload on the last complete newline (\n) without stalling on 1-line packets.
+		if (avail > 0) {
+			for (uint32_t i = avail; i > 0; i--) {
+				uint32_t pos = (start + i - 1) % (uint32_t)_bufferSize;
+				if (_buffer[pos] == '\n') {
+					avail = i;
+					break;
+				}
+			}
+		}
+
     uint32_t next = start + avail;
 
     client.print(
-      "HTTP/1.1 200 OK\r\n"
-      "Content-Type: text/plain; charset=utf-8\r\n"
-      "Cache-Control: no-store\r\n"
-      "Connection: close\r\n"
-      "X-Next-Seq: "
-    );
+			F("HTTP/1.1 200 OK\r\n"
+				"Content-Type: text/plain; charset=utf-8\r\n"
+				"Cache-Control: no-store\r\n"
+				"Connection: close\r\n"
+        "X-Now-Ms: "));
+    client.print(millis());
+    client.print(F("\r\nX-Next-Seq: "));
     client.print(next);
-    client.print("\r\n\r\n");
+    client.print(F("\r\n\r\n"));
 
     uint32_t nextSeqOut = from;
-    SerialLog.streamOutFrom(&client, from, (size_t)chunk, nextSeqOut);
-    client.stop();
+    if (wrapped) client.print(F("\n... [log wrapped] ...\n"));
+    SerialLog.streamOutFrom(&client, start, (size_t)avail, nextSeqOut);
+    finishHttpClient(client);
     return;
   }
   
@@ -517,7 +577,7 @@ void SerialUsbLog::loop() {
       }
     }
     for (OtherNode * node = NodeManager::firstOtherNode; node != nullptr; node = node->next) {
-      if (node->name && node->name[0] != '\0') {
+      if (node->name[0] != '\0') {
         // window.addNodeMenuItem('Node Name', '192.168.1.100');
         client.print("window.addNodeMenuItem(\"");
         client.print(node->name);
@@ -526,7 +586,7 @@ void SerialUsbLog::loop() {
         client.print("\");\n");
       }
     }
-    client.stop();
+    finishHttpClient(client);
     return;
   }
 
@@ -534,14 +594,14 @@ void SerialUsbLog::loop() {
     client.print(jsHeader);
     NVSTable::streamJSArray(&client);
     SystemPreferences::streamSystemPreferenceIds(&client);
-    client.stop();
+    finishHttpClient(client);
     return;
   }
 
   if (path == "/rosterValues.js") {
     client.print(jsHeader);
     Roster::sendAsJavascript(&client);
-    client.stop();
+    finishHttpClient(client);
     return;
   }
 
@@ -551,7 +611,7 @@ void SerialUsbLog::loop() {
     if (path == page->path) {
       // DIAG(F("SerialUsbLog:found"));
       page->render(&client);
-      client.stop();
+      finishHttpClient(client);
       return;
     }
   }
@@ -562,8 +622,10 @@ void SerialUsbLog::loop() {
     "HTTP/1.1 404 Not Found\r\n"
     "Connection: close\r\n\r\n"
   );
-  client.stop();
+  finishHttpClient(client);
 }
-
+#else
+  void SerialUsbLog::loop() {}
+#endif // HAS_EXNETWORK
 
 // --------------------------- End of SerialUsbLog.cpp ---------------------------

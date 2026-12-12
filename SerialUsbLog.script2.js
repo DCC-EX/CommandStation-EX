@@ -117,26 +117,63 @@ function OLED(screenNum, row, text) {
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';
 }
 
+function formatLogChunkWithWallClock(text, nowMsHeader, fetchEpochMs) {
+  if (nowMsHeader === null) return text;
+  const nowMod = parseInt(nowMsHeader, 10) % 100000000;
+  if (Number.isNaN(nowMod)) return text;
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return text.replace(/^\[(\d{5,8})\]/gm, (_, msStr) => {
+    let delta = nowMod - parseInt(msStr, 10);
+    if (delta < 0) delta += 100000000;
+    const d = new Date(fetchEpochMs - delta);
+    return `[${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}]`;
+  });
+}
+
+let pendingLine = '';
+async function sendCommandNow(raw) {
+  let cmd = raw.trim();
+  if (!cmd) return;
+  if (cmd[0] !== '<') cmd = '<' + cmd + '>';
+  try {
+    await fetch('/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: cmd,
+      cache: 'no-store'
+    });
+  } catch (e) {
+    stat.textContent = 'send failed';
+  }
+}
+
 async function tick(){
 try{
 if(!paused && logEl.selectionStart===logEl.selectionEnd){
   const chunk=2048;
-  let cmd=cmdWaiting ? cmdInput.value.trim() : '';
-  cmdWaiting=false;
-  if (cmd.length>0 && cmd[0]!='<') cmd='<' + cmd + '>';
-  const cmdpart = cmd.length>0 ? ("&cmd="+encodeURIComponent(cmd)) : "";
-  const uri='/log?from='+seq+'&chunk='+chunk+cmdpart;
+  const uri='/log?from='+seq+'&chunk='+chunk;
   console.log("Fetching URI:", uri);
   const r=await fetch(uri,{cache:'no-store'});
   if(r.ok){
     const t=await r.text();
+    const nowMs=r.headers.get('X-Now-Ms');
+    const fetchEpochMs=Date.now();
     const nxt=r.headers.get('X-Next-Seq');
-    if(nxt) seq=parseInt(nxt,10)||seq;
+    if(nxt !== null) {
+			const nextSeq = parseInt(nxt,10);
+				if(nextSeq < seq) {
+					pendingLine = '';
+					buf += '\n- - - - - Reset - - - - -\n';
+				}
+      seq = nextSeq;
+      }
     if(t && t.length){
-      buf+=t;
-      
+			const combined = pendingLine + t;
+			const lastNl = combined.lastIndexOf('\n');
+			pendingLine = lastNl >= 0 ? combined.slice(lastNl + 1) : combined;
+			const completeText = lastNl >= 0 ? combined.slice(0, lastNl + 1) : '';
       // Scan for <@ lines and call OLED function
-      const lines=t.split('\n');
+      const lines=completeText.split('\n');
       for(const line of lines){
         if(line.includes('<@')){
           const match=line.match(/\[\d+\]<@\s+(\d+)\s+(\d+)\s+"(.*)"/);
@@ -145,8 +182,9 @@ if(!paused && logEl.selectionStart===logEl.selectionEnd){
           }
         }
       }
-      
-      logEl.textContent=applyFilter(buf);
+
+      if (completeText) buf+=formatLogChunkWithWallClock(completeText, nowMs, fetchEpochMs);
+      logEl.value=applyFilter(buf);
       if(followCb.checked&&!userScrolled) logEl.scrollTop=logEl.scrollHeight;
     }
     stat.textContent=(paused?'paused':'live')+' • seq '+seq+' • '+buf.length+' chars';
@@ -158,6 +196,8 @@ if(!paused && logEl.selectionStart===logEl.selectionEnd){
 }
 }catch(e){
 stat.textContent='offline';
+}finally{
+inFlight = false;
 }
 setTimeout(tick, 400);
 }
@@ -166,4 +206,7 @@ if (hostName && hostName!="DCC-EX") {
   showHostName.textContent = "(" + hostName + ")";
   document.title = "DCC-EX " + showHostName.textContent;
 }
+logEl.addEventListener('copy', () => {
+  setTimeout(() => { logEl.selectionStart = logEl.selectionEnd; }, 50);
+});
 tick();

@@ -4,6 +4,7 @@
  *  © 2021 Fred Decker
  *  © 2020-2021 Harald Barth
  *  © 2020-2022 Chris Harlow
+ *  © 2026 Herb Morton
  *  © 2013-2016 Gregg E. Berman
  *  All rights reserved.
  *  
@@ -62,6 +63,7 @@ protected:
       uint8_t flags;
     };
     uint16_t id;
+    uint8_t ownerSlot;
     char * ramDescription; // optional description of turnout.
   } _turnoutData;  // 3 bytes
 
@@ -80,7 +82,7 @@ protected:
     _turnoutData.closed = closed;
     _turnoutData.hidden=false;
     _turnoutData.remote=false;
-    
+    _turnoutData.ownerSlot = 0;
     _turnoutData.ramDescription = nullptr;
     add(this);
   }
@@ -121,7 +123,8 @@ public:
   inline bool isThrown() { return !_turnoutData.closed; }
   inline bool isHidden() { return _turnoutData.ramDescription && _turnoutData.ramDescription[0]==0x01; }
   inline bool isRemote() { return _turnoutData.remote; }
-  inline void setRemote() { _turnoutData.remote = true; } 
+  inline void setRemote() { _turnoutData.remote = true; _turnoutData.ownerSlot = NodeManager::getCurrentSenderSlot(); }
+  inline uint8_t getOwnerSlot() { return _turnoutData.ownerSlot; }
   inline bool isType(uint8_t type) { return _turnoutData.turnoutType == type; }
   inline uint16_t getId() { return _turnoutData.id; }
   inline Turnout *next() { return _nextTurnout; }
@@ -177,6 +180,7 @@ public:
     return gotOne;
   }
 static void shareNodesToCS();
+static uint32_t hashOwnedStates(uint32_t hash);
 
 };
 
