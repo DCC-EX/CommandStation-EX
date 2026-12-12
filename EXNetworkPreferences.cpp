@@ -139,6 +139,10 @@ void EXNetworkPreferences::enable(bool enable) {
   NVSTable::setNVS(SystemPreferences::enabled, enable, true);
 }
 
+void EXNetworkPreferences::enableWifiBoth(bool active) {
+  NVSTable::setNVS(SystemPreferences::enabled, (byte)(active ? 2 : 1), true);
+}
+
 void EXNetworkPreferences::enableEthernet(bool enable) {
   NVSTable::setNVS(SystemPreferences::ethernetEnabled, enable, true);
 }
@@ -150,6 +154,10 @@ void EXNetworkPreferences::saveThrottleNode(bool _throttleNode) {
 // getters
 bool EXNetworkPreferences::getEnabled() {
    return NVSTable::getNVS(SystemPreferences::enabled,true);
+}
+
+bool EXNetworkPreferences::getWifiBoth() {
+  return NVSTable::getNVS(SystemPreferences::enabled, true) == 2;
 }
 
 bool EXNetworkPreferences::getEthernetEnabled() {
@@ -178,10 +186,17 @@ void EXNetworkPreferences::dump(Print* stream) {
   StringFormatter::send(stream, 
       F("<* C NODEGROUP %d *>\n"), NVSTable::getNVS(SystemPreferences::nodeGroup,true));
   #ifdef ARDUINO_ARCH_ESP32
-  StringFormatter::send(stream, 
-      F("<* C WIFI %S%S *>\n"), 
-        NVSTable::getNVS(SystemPreferences::enabled)?F("ON"):F("OFF"),
-        NVSTable::getNVS(SystemPreferences::throttleNode,true)?F(""):F(" [NODE]"));
+      byte wMode = NVSTable::getNVS(SystemPreferences::enabled, true);
+      auto modeLabel = (wMode == 2) ? F("BOTH") : (wMode ? F("ON") : F("OFF"));
+  StringFormatter::send(stream,
+      F("<* C WIFI %S%S *>\n"),
+        modeLabel, 
+        NVSTable::getNVS(SystemPreferences::throttleNode, true) ? F("") : F(" [NODE]"));
+
+  //StringFormatter::send(stream, 
+  //    F("<* C WIFI %S%S *>\n"), 
+  //      NVSTable::getNVS(SystemPreferences::enabled)?F("ON"):F("OFF"),
+  //      NVSTable::getNVS(SystemPreferences::throttleNode,true)?F(""):F(" [NODE]"));
   
   if (NVSTable::getTextNVS(SystemPreferences::ssidAP)[0]) StringFormatter::send(stream, 
       F("<* C WIFI %S \"%s\" \"%s\" %d *>\n"),
@@ -194,9 +209,7 @@ void EXNetworkPreferences::dump(Print* stream) {
 
   StringFormatter::send(stream,
     F("<* WIFI IP %s *>\n"),
-    (!exNetworkUsingEthernet && WifiESP::isUp())
-      ? WifiESP::getIPAddress().toString().c_str()
-      : "no IP");
+      WifiESP::isUp() ? WifiESP::getIPAddress().toString().c_str() : "no IP");
 #endif
 #if !defined(ARDUINO_ARCH_ESP32) || defined(ETHERNET_CS_PIN)
   bool ethEnabled = NVSTable::getNVS(SystemPreferences::ethernetEnabled, true);

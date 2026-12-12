@@ -408,6 +408,10 @@ ZZ_nodoc(C,WIFI,ON) // Enable Wifi
 					EXNetwork::setup();
           if (EXNetwork::isUp()) startupLoopCounter = 0;
 				}
+ZZ_nodoc(C,WIFI,BOTH) // Enable WiFi alongside Ethernet for extra throttle connections
+        EXNetworkPreferences::enableWifiBoth(true);
+        EXNetworkPreferences::saveThrottleNode(true);
+        StringFormatter::send(stream, F("<* NVS saved *>\n"));
 ZZ(C,WIFI,HOSTNAME,hostname) // (deprecated, use C,HOSTNAME,hostname instead)
   CHECKQ(hostname)
   EXNetworkPreferences::saveHostName(q_hostname); 

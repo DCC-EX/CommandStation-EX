@@ -33,6 +33,7 @@
 #include <EthernetUdp.h>
 
 extern bool exNetworkUsingEthernet;
+extern bool exNetworkWifiBothActive;
 
 // Runtime counterpart to the platform-specific network shims. Ethernet is
 // attempted first; the selected interface handles setup and network services.
@@ -145,20 +146,31 @@ class EXNetworkServer {
 public:
   explicit EXNetworkServer(uint16_t port) : wifiServer(port), ethernetServer(port) {}
   void begin() {
-    if (exNetworkUsingEthernet) ethernetServer.begin();
-    else wifiServer.begin();
+    if (exNetworkUsingEthernet) {
+      ethernetServer.begin();
+      if (exNetworkWifiBothActive) wifiServer.begin();
+    } else {
+      wifiServer.begin();
+		}
   }
   void end() {
-    if (exNetworkUsingEthernet) ethernetServer.end();
-    else wifiServer.end();
+    if (exNetworkUsingEthernet) {
+      ethernetServer.end();
+      if (exNetworkWifiBothActive) wifiServer.end();
+    } else {
+      wifiServer.end();
+    }
   }
   EXNetworkClient available() {
-    return exNetworkUsingEthernet
-      ? EXNetworkClient(ethernetServer.available())
+    if (exNetworkUsingEthernet) {
+      EthernetClient ethClient = ethernetServer.available();
+      if (ethClient) return EXNetworkClient(ethClient);
+      if (!exNetworkWifiBothActive) return EXNetworkClient(ethClient);
+    }
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-      : EXNetworkClient(wifiServer.accept());
+    return EXNetworkClient(wifiServer.accept());
 #else
-      : EXNetworkClient(wifiServer.available());
+    return EXNetworkClient(wifiServer.available());
 #endif
   }
 

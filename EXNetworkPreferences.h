@@ -34,6 +34,8 @@ public:
   static void enableEthernet(bool enable);
   static void clear();
   static void enable(bool enable);
+  static void enableWifiBoth(bool enable);
+  static bool getWifiBoth();
   static bool getThrottleNode();
   static bool getEnabled();
   static bool getEthernetEnabled();

@@ -856,6 +856,17 @@ void EthernetInterface::loop()
                now, Ethernet.localIP().toString().c_str());
           warnedAboutLink = false;
           confirmingLink = false;
+					if (Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
+						byte mac[6];
+						if (!getEthernetMacAddress(mac)) return;
+#ifdef IP_ADDRESS
+            static IPAddress myIP(IP_ADDRESS);
+            Ethernet.begin(mac, myIP);
+#else
+						if (Ethernet.begin(mac, 5000, 2000) == 0 || Ethernet.localIP() == IPAddress(0, 0, 0, 0)) return;
+#endif
+						LCD(7, F(" IP: %s"), Ethernet.localIP().toString().c_str());
+					}
           ethernetLinkRestored = true;
           DIAG(F("Ethernet recovery event queued"));
         }

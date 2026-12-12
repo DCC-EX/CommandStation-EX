@@ -29,9 +29,11 @@
 #include "EthernetOTA.h"
 
 bool exNetworkUsingEthernet = false;
+bool exNetworkWifiBothActive = false;
 static WiFiUDP udpTx;
 
 bool EXNetworkShimESP32::setup() {
+  exNetworkWifiBothActive = false;
   exNetworkUsingEthernet = EthernetInterface::setup();
   if (!exNetworkUsingEthernet) {
     if (!EXNetworkPreferences::getEnabled()) {
@@ -43,13 +45,22 @@ bool EXNetworkShimESP32::setup() {
       DIAG(F("Network setup failed"));
       return false;
     }
+    return true;
+  }
+  if (EXNetworkPreferences::getWifiBoth()) {
+    exNetworkWifiBothActive = true;
+    exNetworkWifiBothActive = WifiESP::setup();
   }
   return true;
 }
 
 void EXNetworkShimESP32::loop() {
-  if (exNetworkUsingEthernet) EthernetInterface::loop();
-  else WifiESP::loop();
+  if (exNetworkUsingEthernet) {
+    EthernetInterface::loop();
+    if (exNetworkWifiBothActive) WifiESP::loop();
+  } else {
+    WifiESP::loop();
+  }
 }
 
 bool EXNetworkShimESP32::isUp() {
@@ -63,19 +74,31 @@ IPAddress EXNetworkShimESP32::getIPAddress() {
 }
 
 void EXNetworkShimESP32::setupMDNS() {
-  if (exNetworkUsingEthernet) EthernetInterface::setupMDNS();
-  else WifiESP::setupMDNS();
+	if (exNetworkUsingEthernet) {
+		EthernetInterface::setupMDNS();
+		if (exNetworkWifiBothActive) WifiESP::setupMDNS();
+	} else {
+		WifiESP::setupMDNS();
+	}
 }
 
 void EXNetworkShimESP32::addService(const char *name, const char *proto, uint16_t port) {
-  if (exNetworkUsingEthernet) EthernetInterface::addService(name, proto, port);
-  else WifiESP::addService(name, proto, port);
+  if (exNetworkUsingEthernet) {
+		EthernetInterface::addService(name, proto, port);
+		if (exNetworkWifiBothActive) WifiESP::addService(name, proto, port);
+	} else {
+    WifiESP::addService(name, proto, port);
+  }
 }
 
 void EXNetworkShimESP32::addServiceTxt(
     const char *name, const char *proto, const char *key, const char *value) {
-  if (exNetworkUsingEthernet) EthernetInterface::addServiceTxt(name, proto, key, value);
-  else WifiESP::addServiceTxt(name, proto, key, value);
+  if (exNetworkUsingEthernet) {
+    EthernetInterface::addServiceTxt(name, proto, key, value);
+		if (exNetworkWifiBothActive) WifiESP::addServiceTxt(name, proto, key, value);
+	} else {
+    WifiESP::addServiceTxt(name, proto, key, value);
+  }
 }
 
 void EXNetworkShimESP32::teardown() {
@@ -84,6 +107,10 @@ void EXNetworkShimESP32::teardown() {
     exNetworkUsingEthernet = false;
   } else {
     WifiESP::teardown();
+  }
+  if (exNetworkWifiBothActive) {
+    WifiESP::teardown();
+    exNetworkWifiBothActive = false;
   }
 }
 
