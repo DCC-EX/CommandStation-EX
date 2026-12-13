@@ -59,7 +59,9 @@ The configuration file for DCC-EX Command Station
 //   |
 //   +-----------------------v
 //
+#ifndef DCCEX_NODE
 #define MOTOR_SHIELD_TYPE STANDARD_MOTOR_SHIELD
+#endif
 //
 /////////////////////////////////////////////////////////////////////////////////////
 //
