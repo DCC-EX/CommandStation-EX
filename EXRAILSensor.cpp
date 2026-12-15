@@ -81,7 +81,7 @@ bool EXRAILSensor::check() {
       if (useAnalog) reason=F("ONBITMAP");
       else if (onChange) reason=F("ONSENSOR");
       else reason=F("ONBUTTON");
-      RMFT2::startNonRecursiveTask(reason, progCounter,0);
+      RMFT2::startNonRecursiveTask(reason, pin, progCounter,0);
       return true;  // Don't check any more sensors on this entry
     }
     return false; 

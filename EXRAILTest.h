@@ -290,3 +290,21 @@ SEQUENCE(9001)
     )
 // Reverse back to start, and test again
 REV(127) FOLLOW(9001)
+
+
+HAL(Bitmap,444,1)
+
+ONBUTTON(444)
+  PRINT("Button 444 delaying")
+  DELAY(2000)
+  PRINT("Button 444 done")
+  DONE
+
+ROUTE(444,"onbutton tester")
+  PRINT("Routing 444")
+  SET(444)
+  DELAY(200)
+  RESET(444)
+  DELAY(200)
+  FOLLOW(444)
+  
