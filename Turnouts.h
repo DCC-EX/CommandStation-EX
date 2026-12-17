@@ -180,7 +180,7 @@ public:
     return gotOne;
   }
 static void shareNodesToCS();
-static uint32_t hashOwnedStates(uint32_t hash);
+static uint32_t hashOwnedStates(uint32_t hash, uint8_t ownerSlot = 0);
 
 };
 

@@ -124,6 +124,10 @@ ZZ(n,name,ipAddress,hashLo,hashHi) // 60s node heartbeat + state sync hash
  CHECKQ(ipAddress)
  NodeManager::onHeartbeat(q_name,q_ipAddress,(uint16_t)hashLo,(uint16_t)hashHi);
 
+ZZ(R, name) // Targeted resync request for specific owner node
+  CHECKQ(name)
+  NodeManager::onResyncRequest(q_name);
+
 ZZ(i,id,position,action) // Turntable position update from node (lower i to avoid clash with shared) 
   Turntable::setPosition(id,position,action,false);
 ZZ(i,id,isMoving) // Turntable moving state update from node

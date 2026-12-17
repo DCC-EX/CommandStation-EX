@@ -82,7 +82,8 @@ class NodeManager {
         static void shareNodeNameToCS();
         static void addOtherNode(const char * name, const char * ipAddress);
         static void onHeartbeat(const char * name, const char * ipAddress, uint16_t hashLo, uint16_t hashHi);
-        static uint32_t computeLocalStateHash();
+        static uint32_t computeLocalStateHash(uint8_t ownerSlot = 0);
+        static void onResyncRequest(const char *name);
         static void loop();
         static void SODReset();
         static void showNodes(Print *stream);

@@ -59,7 +59,7 @@ class Sensor{
     static void printAllQid(Print *stream);
     static void printAllQidid(Print* stream);
     static void shareNodesToCS();
-    static uint32_t hashOwnedStates(uint32_t hash);
+    static uint32_t hashOwnedStates(uint32_t hash, uint8_t ownerSlot = 0);
     static void updateRemoteSensor(VPIN vpin, bool activate);
     static void updateRemoteJMRISensor(VPIN vpin, bool activate);
     

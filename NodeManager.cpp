@@ -118,6 +118,7 @@ static uint8_t touchPeerByIP(const IPAddress &ip, const char *name = nullptr) {
       node->name[sizeof(node->name) - 1] = '\0';
     }
     if (!node->online || ipChanged) {
+      node->resyncAttempts = 0;
       node->online = true;
       DIAG(F("Node %s (%s) ONLINE"), node->name[0] ? node->name : "peer", node->ipAddress);
       updateSlotStatus(node->slot, node->name, node->ipAddress, true);
@@ -217,10 +218,10 @@ void NodeManager::addOtherNode(const char * name, const char * ipAddress) {
 
 }
 
-uint32_t NodeManager::computeLocalStateHash() {
+uint32_t NodeManager::computeLocalStateHash(uint8_t ownerSlot) {
   uint32_t hash = 2166136261UL; // FNV-1a offset basis
-  hash = Turnout::hashOwnedStates(hash);
-  hash = Sensor::hashOwnedStates(hash);
+  hash = Turnout::hashOwnedStates(hash, ownerSlot);
+  hash = Sensor::hashOwnedStates(hash, ownerSlot);
   hash = IODevice::hashSharedVpins(hash);
   return hash ? hash : 1UL; // reserve 0 for "uninitialized"
 }
@@ -233,8 +234,8 @@ void NodeManager::onHeartbeat(const char * name, const char * ipAddress, uint16_
       node->lastSeenMs = millis();
       node->hashLo = hashLo;
       node->hashHi = hashHi;
-      if (sodState == SOD_DONE) {
-        uint32_t myHash = computeLocalStateHash();
+      if (sodState == SOD_DONE && node->slot > 0) {
+        uint32_t myHash = computeLocalStateHash(node->slot);
         uint16_t myLo = (uint16_t)(myHash & 0x7FFF);
         uint16_t myHi = (uint16_t)((myHash >> 15) & 0x7FFF);
         if (myLo == 0 && myHi == 0) myLo = 1;
@@ -243,9 +244,15 @@ void NodeManager::onHeartbeat(const char * name, const char * ipAddress, uint16_
             node->resyncAttempts++;
             DIAG(F(" State hash mismatch with %s (mine %u:%u != theirs %u:%u); resyncing (%u/2)"),
                  name, myLo, myHi, hashLo, hashHi, node->resyncAttempts);
-            SODReset();
+            cast(F("<R \"%s\">"), name);
+          } else if (node->resyncAttempts == 2) {
+            node->resyncAttempts++;
+            DIAG(F(" State hash resync attempts exceeded for %s (mine %u:%u != theirs %u:%u)"),
+                 name, myLo, myHi, hashLo, hashHi);
           }
         } else {
+          if (node->resyncAttempts > 0)
+            DIAG(F(" State hash synced with %s (%u:%u)"), name, hashLo, hashHi);
           node->resyncAttempts = 0;
         }
       }
@@ -517,14 +524,27 @@ void NodeManager::showNodes(Print *stream) {
     for (OtherNode * node = firstOtherNode; node != nullptr; node = node->next) {
       if (node->slot == s) {
         unsigned long ageSec = node->lastSeenMs ? (millis() - node->lastSeenMs) / 1000UL : 0;
-        StringFormatter::send(stream, F("<* Slot %u [PEER]: %-12s %-15s %S (%ds) *>\n"),
+        uint32_t expected = computeLocalStateHash(node->slot);
+        uint16_t expLo = (uint16_t)(expected & 0x7FFF);
+        uint16_t expHi = (uint16_t)((expected >> 15) & 0x7FFF);
+        if (expLo == 0 && expHi == 0) expLo = 1;
+        const FSH *syncState = (node->hashLo == 0 && node->hashHi == 0) ? F("WAIT")
+          : (expLo == node->hashLo && expHi == node->hashHi) ? F("SYNCED")
+          : (node->resyncAttempts > 2) ? F("SYNC FAILED") : F("MISMATCH");
+        StringFormatter::send(stream, F("<* Slot %u [PEER]: %-12s %-15s %S (%ds) %S *>\n"),
                               node->slot,
                               node->name[0] ? node->name : "unknown",
                               node->ipAddress[0] ? node->ipAddress : "-",
                               node->online ? F("ONLINE") : F("OFFLINE"),
-                              (int)ageSec);
+                              (int)ageSec, syncState);
         break;
       }
     }
   }
+}
+
+void NodeManager::onResyncRequest(const char *name) {
+  if (!enabled || sodState != SOD_DONE || !name || strcmp(name, EXNetworkPreferences::getHostName()) != 0) return;
+  sodState = SOD_SHARE_TURNOUTS;
+  sodTime = 0;
 }

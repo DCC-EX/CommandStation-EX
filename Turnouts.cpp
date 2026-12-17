@@ -156,7 +156,7 @@ void Turnout::setRamDescription(const char *desc) {
     } 
   }
 
-/* static */ uint32_t Turnout::hashOwnedStates(uint32_t hash) {
+/* static */ uint32_t Turnout::hashOwnedStates(uint32_t hash, uint8_t ownerSlot) {
   // Hash all visible turnouts (local + remote) in ascending ID order so all nodes match
   uint16_t prevId = 0;
   bool first = true;
@@ -164,7 +164,7 @@ void Turnout::setRamDescription(const char *desc) {
     Turnout *best = nullptr;
     for (Turnout *tt = _firstTurnout; tt; tt = tt->_nextTurnout) {
       if (tt->isHidden()) continue;
-      if (tt->isRemote() && !NodeManager::isSlotOnline(tt->getOwnerSlot())) continue;
+      if (ownerSlot == 0 ? tt->isRemote() : (!tt->isRemote() || tt->getOwnerSlot() != ownerSlot)) continue;
       uint16_t id = tt->getId();
       if ((first || id > prevId) && (!best || id < best->getId())) best = tt;
     }
