@@ -1120,6 +1120,9 @@ inline void EXTurntable_OB::_begin() {
   EXTurntableOnboard::begin();
   _stepperStatus = EXTurntableOnboard::isBusy();
   _previousStatus = _stepperStatus;
+  if (_stepperStatus && _currentActivity == Home) {
+    _broadcastStatus(_firstVpin, _stepperStatus, _currentActivity);
+  }
 #ifdef DIAG_IO
   _display();
 #endif
