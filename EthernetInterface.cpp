@@ -242,7 +242,7 @@ bool EthernetInterface::receiveUDPPacket() {
   bool gotPacket = false;
   for (auto &listener : udpListeners) {
     if (!listener.port) continue;
-    while (listener.udp.parsePacket() > 0) {
+    for (uint8_t n = 0; n < 8 && listener.udp.parsePacket() > 0; ++n) {
       int packetSize = listener.udp.available();
       if (packetSize <= 2) {
         listener.udp.flush();
@@ -529,6 +529,10 @@ void EthernetInterface::loop()
       static IPAddress myIP(IP_ADDRESS);
       Ethernet.begin(mac, myIP);
 #else
+      EXNetworkUdp::clear();
+      stopUDPTx();
+      stopUDPListeners();
+      udpMdns.stop();
       if (Ethernet.begin(mac, 5000, 2000) == 0 || Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
         connected = false;
         return;
@@ -579,6 +583,7 @@ void EthernetInterface::loop()
 #else
 #include <esp_system.h>
 #endif
+#if defined(HAS_ETHERNET_HW)
 static bool getEthernetMacAddress(byte mac[6]) {
   const esp_err_t error = esp_read_mac(mac, ESP_MAC_ETH);
   if (error != ESP_OK) {
@@ -589,7 +594,7 @@ static bool getEthernetMacAddress(byte mac[6]) {
   mac[5] ^= 0x01;
   return true;
 }
-
+#endif
 // No default pins - define ETHERNET_PINS or individual SPI pins. see EthernetPins.h
 
 EthernetUDP udpMdns;

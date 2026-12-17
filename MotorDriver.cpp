@@ -496,6 +496,7 @@ void  MotorDriver::getFastPin(const FSH* type,int pin, bool input, FASTPIN & res
     GPIO_TypeDef *port = digitalPinToPort(pin);
 #else
     uint8_t port = digitalPinToPort(pin);
+    (void)port;
 #endif
     if (input)
       result.inout = portInputRegister(port);
