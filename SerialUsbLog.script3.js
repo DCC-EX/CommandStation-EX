@@ -1,5 +1,8 @@
 /* this is the first attempt at managing a popup menu to list available 
 configuration dialogs. It was written mostly by AI. 
+
+Modified with assistance from AI to only open one window/tab per node. RKS
+
 */
 
 window.name = 'node_' + window.location.hostname;
@@ -303,27 +306,96 @@ window.addConfig = function(label, path) {
     }
   });
 
-  window.addNodeMenuItem = function(nodeName, ipAddress) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'menu-item';
-    item.textContent = nodeName + ' (' + ipAddress + ')';
 
-    item.addEventListener('click', function(e) {
-      e.stopPropagation();
-      setMenuVisible(false);
+// modified for window tracking
 
-      const windowName = 'node_' + nodeName;
-      const openedWindow = window.open('http://' + nodeName, windowName);
-      if (openedWindow) {
-        openedWindow.focus();
+const openNodeWindows = new Map();
+
+function saveOpenerFromHash() {
+  const fromMatch = location.hash.match(/(?:^#|&)from=([^&]+)/);
+  if (!fromMatch) {
+    return;
+  }
+
+  sessionStorage.setItem('openerNode', decodeURIComponent(fromMatch[1]).trim());
+
+  const remainingHash = location.hash
+    .replace(/^#/, '')
+    .split('&')
+    .filter(function(part) {
+      return part && !part.startsWith('from=');
+    })
+    .join('&');
+
+  const cleanUrl =
+    location.pathname +
+    location.search +
+    (remainingHash ? '#' + remainingHash : '');
+
+  history.replaceState(null, '', cleanUrl);
+}
+
+window.addNodeMenuItem = function(nodeName, ipAddress) {
+  if (!window._nodeNavInitialized) {
+    window._nodeNavInitialized = true;
+
+    const currentIp = String(window.currentNodeIp || location.hostname).trim();
+    window.name = 'node_' + currentIp;
+
+    saveOpenerFromHash();
+    window.addEventListener('hashchange', saveOpenerFromHash);
+  }
+
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'menu-item';
+  item.textContent = nodeName + ' (' + ipAddress + ')';
+
+  item.addEventListener('click', function(e) {
+    e.stopPropagation();
+    setMenuVisible(false);
+
+    const targetIp = String(ipAddress).trim();
+    const windowName = 'node_' + targetIp;
+    const url = 'http://' + targetIp + '#from=' + encodeURIComponent(window.name);
+
+    // 1. Check if this page already opened that node window
+    const cachedWin = openNodeWindows.get(windowName);
+    if (cachedWin && !cachedWin.closed) {
+      cachedWin.focus();
+      return;
+    }
+    openNodeWindows.delete(windowName);
+
+    // 2. Check if that node is the tab that opened this page
+    if (
+      window.opener &&
+      !window.opener.closed &&
+      sessionStorage.getItem('openerNode') === windowName
+    ) {
+      const existing = window.open('', windowName);
+      if (existing) {
+        existing.focus();
+      } else {
+        window.opener.focus();
       }
-    });
+      return;
+    }
 
-    nodesMenu.appendChild(item);
-    nodesBtn.hidden = false;
-    return item;
-  };
+    // 3. Otherwise open it (or reuse an existing named window)
+    const openedWindow = window.open(url, windowName);
+    if (openedWindow) {
+      openNodeWindows.set(windowName, openedWindow);
+      openedWindow.focus();
+    }
+  });
+
+  nodesMenu.appendChild(item);
+  nodesBtn.hidden = false;
+  return item;
+};
+
+
 
   window.clearNodesMenu = function() {
     nodesMenu.innerHTML = '';
