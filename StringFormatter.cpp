@@ -265,7 +265,7 @@ void StringFormatter::printResolvingNVS(Print* stream, const char * input) {
   if (!stream || !input) return;
 
   ScanState state = SCANNING_TEXT;
-  uint8_t nvsIndex = 0;
+  uint16_t nvsIndex = 0;
 
   while (*input) {
     switch (state) {
