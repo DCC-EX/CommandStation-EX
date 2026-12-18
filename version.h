@@ -3,7 +3,8 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.9.30"
+#define VERSION "5.9.31"
+// 5.9.31 - fix NVST handling of system values
 //        - fix nodes menu on config html page
 // 5.9.30 - Fix neopixel signal bug (not resetting blink) 
 //        - move [ESP32-IDF5] to use espressif @ ~8.0.0
