@@ -307,93 +307,104 @@ window.addConfig = function(label, path) {
   });
 
 
-// modified for window tracking
+// modified nodes menu for window tracking
 
-const openNodeWindows = new Map();
+  const openNodeWindows = new Map();
 
-function saveOpenerFromHash() {
-  const fromMatch = location.hash.match(/(?:^#|&)from=([^&]+)/);
-  if (!fromMatch) {
-    return;
+  function normalizeHost(value) {
+    return String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^node_/, '')
+      .replace(/\.local$/, '');
   }
 
-  sessionStorage.setItem('openerNode', decodeURIComponent(fromMatch[1]).trim());
-
-  const remainingHash = location.hash
-    .replace(/^#/, '')
-    .split('&')
-    .filter(function(part) {
-      return part && !part.startsWith('from=');
-    })
-    .join('&');
-
-  const cleanUrl =
-    location.pathname +
-    location.search +
-    (remainingHash ? '#' + remainingHash : '');
-
-  history.replaceState(null, '', cleanUrl);
-}
-
-window.addNodeMenuItem = function(nodeName, ipAddress) {
-  if (!window._nodeNavInitialized) {
-    window._nodeNavInitialized = true;
-
-    const currentIp = String(window.currentNodeIp || location.hostname).trim();
-    window.name = 'node_' + currentIp;
-
-    saveOpenerFromHash();
-    window.addEventListener('hashchange', saveOpenerFromHash);
-  }
-
-  const item = document.createElement('button');
-  item.type = 'button';
-  item.className = 'menu-item';
-  item.textContent = nodeName + ' (' + ipAddress + ')';
-
-  item.addEventListener('click', function(e) {
-    e.stopPropagation();
-    setMenuVisible(false);
-
-    const targetIp = String(ipAddress).trim();
-    const windowName = 'node_' + targetIp;
-    const url = 'http://' + targetIp + '#from=' + encodeURIComponent(window.name);
-
-    // 1. Check if this page already opened that node window
-    const cachedWin = openNodeWindows.get(windowName);
-    if (cachedWin && !cachedWin.closed) {
-      cachedWin.focus();
+  function saveOpenerFromHash() {
+    const fromMatch = location.hash.match(/(?:^#|&)from=([^&]+)/);
+    if (!fromMatch) {
       return;
     }
-    openNodeWindows.delete(windowName);
 
-    // 2. Check if that node is the tab that opened this page
-    if (
-      window.opener &&
-      !window.opener.closed &&
-      sessionStorage.getItem('openerNode') === windowName
-    ) {
-      const existing = window.open('', windowName);
-      if (existing) {
-        existing.focus();
-      } else {
-        window.opener.focus();
+    sessionStorage.setItem('openerNode', decodeURIComponent(fromMatch[1]).trim());
+
+    const remainingHash = location.hash
+      .replace(/^#/, '')
+      .split('&')
+      .filter(function(part) {
+        return part && !part.startsWith('from=');
+      })
+      .join('&');
+
+    const cleanUrl =
+      location.pathname +
+      location.search +
+      (remainingHash ? '#' + remainingHash : '');
+
+    history.replaceState(null, '', cleanUrl);
+  }
+
+  window.addNodeMenuItem = function(nodeName, ipAddress) {
+    if (!window._nodeNavInitialized) {
+      window._nodeNavInitialized = true;
+
+      const currentHost = String(window.currentNodeIp || location.hostname).trim();
+      window.name = 'node_' + currentHost;
+
+      saveOpenerFromHash();
+      window.addEventListener('hashchange', saveOpenerFromHash);
+    }
+
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'menu-item';
+    item.textContent = nodeName + ' (' + ipAddress + ')';
+
+    item.addEventListener('click', function(e) {
+      e.stopPropagation();
+      setMenuVisible(false);
+
+      const targetIp = String(ipAddress).trim();
+      const windowName = 'node_' + targetIp;
+      const url = 'http://' + targetIp + '#from=' + encodeURIComponent(window.name);
+
+    // Check if this page already opened that node window
+      const cachedWin = openNodeWindows.get(windowName);
+      if (cachedWin && !cachedWin.closed) {
+        cachedWin.focus();
+        return;
       }
-      return;
-    }
+      openNodeWindows.delete(windowName);
 
-    // 3. Otherwise open it (or reuse an existing named window)
-    const openedWindow = window.open(url, windowName);
-    if (openedWindow) {
-      openNodeWindows.set(windowName, openedWindow);
-      openedWindow.focus();
-    }
-  });
+    // Match opener whether it was originally opened by IP or mDNS (.local)
+      const rawOpener = sessionStorage.getItem('openerNode') || '';
+      const normOpener = normalizeHost(rawOpener);
+      const matchesOpener =
+        normOpener !== '' &&
+        (normOpener === normalizeHost(targetIp) || normOpener === normalizeHost(nodeName));
 
-  nodesMenu.appendChild(item);
-  nodesBtn.hidden = false;
-  return item;
-};
+      if (window.opener && !window.opener.closed && matchesOpener) {
+        const existing = window.open('', rawOpener);
+        if (existing) {
+          existing.focus();
+        } else {
+          window.opener.focus();
+        }
+        return;
+      }
+
+    // Otherwise open it (or reuse an existing named window)
+      const openedWindow = window.open(url, windowName);
+      if (openedWindow) {
+        openNodeWindows.set(windowName, openedWindow);
+        openedWindow.focus();
+      }
+    });
+
+    nodesMenu.appendChild(item);
+    nodesBtn.hidden = false;
+    return item;
+  };
+
 
 
 
