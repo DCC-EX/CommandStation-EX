@@ -131,8 +131,9 @@ ZZ(J,M,stashId,loco) // Set stash value
 ZZ(J,M,CLEAR,ANY,loco) // Clear all stash entries that contain loco
         Stash::clearAny(loco);
 ZZ(J,C) // Get fastclock time
-        REPLY("<jC %d>\n", CommandDistributor::retClockTime())
+        CommandDistributor::printClockTime(stream);
 ZZ(J,C,mmmm,nn) // Set fastclock time
+        CHECK(mmmm<1440)
         CommandDistributor::setClockTime(mmmm, nn);    
 ZZ(J,G) // Report gauge limits 
         TrackManager::reportGauges(stream);       
