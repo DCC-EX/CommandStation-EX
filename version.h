@@ -3,7 +3,11 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.9.31"
+#define VERSION "5.9.32"
+// 5.9.32 - bugfix Fastclock issues #588
+//          <JC> returns <jC time rate>
+//          <JC time rate> checks time<1440
+//          <JC time rate> broadcasts if only rate changes
 //        - prevent overlapping of oled displays on browser page
 // 5.9.31 - fix NVST handling of system values
 //        - fix nodes menu on config html page

@@ -51,7 +51,7 @@ public :
   static void broadcastTurntable(int16_t id, uint8_t position, bool moving);
   static void broadcastClockTime(int16_t time, int8_t rate);
   static void setClockTime(int16_t time, int8_t rate, bool tellNodes=true);
-  static int16_t retClockTime();
+  static void printClockTime(Print * stream);
   static void broadcastPower();
   static void broadcastRaw(clientType type,char * msg);
   static void broadcastTrackState(const FSH* format,byte trackLetter, const FSH* modename, int16_t dcAddr);

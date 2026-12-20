@@ -204,7 +204,7 @@ void  CommandDistributor::broadcastClockTime(int16_t time, int8_t rate) {
 
 void CommandDistributor::setClockTime(int16_t clocktime, int8_t clockrate, bool tellNodes) {
   // save the latest time if changed
-      if (clocktime != lastclocktime){
+      if (clocktime != lastclocktime || clockrate != lastclockrate){
         auto difference = clocktime - lastclocktime;
         if (difference<0) difference+=1440;
         DCC::setTime(clocktime,clockrate,difference>2);
@@ -226,8 +226,8 @@ void CommandDistributor::setClockTime(int16_t clocktime, int8_t clockrate, bool 
       }
     }
 
-int16_t CommandDistributor::retClockTime() {
-  return lastclocktime;
+void CommandDistributor::printClockTime(Print * stream) {
+  StringFormatter::send(stream, F("<jC %d %d>\n"), lastclocktime, lastclockrate);
 }
 
 void  CommandDistributor::broadcastLoco(LocoSlot *  sp) {
