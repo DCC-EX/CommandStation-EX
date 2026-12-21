@@ -327,9 +327,13 @@ private:
 
   static bool isValidGpio(uint8_t gpioPin) {
     switch (gpioPin) {
+#ifdef ARDUINO_ESP32C3_DEV
+      case 0: case 1: case 3: case 10:
+#else
       case 13: case 14: case 16: case 17: case 18: case 19:
       case 21: case 22: case 23: case 25: case 26: case 27:
       case 32: case 33:
+#endif
         return true;
       default:
         return false;
