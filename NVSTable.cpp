@@ -89,18 +89,29 @@ void set(const char * value) {
     
     // Save the value to a stream in a format suitable for reloading later.
   void save(Print * stream) {
-    if (nvsStringValue) StringFormatter::send(stream, F("%d=\"%s\","),
-                        nvsNumber, nvsStringValue);
-    else if (nvsValue) StringFormatter::send(stream, F("%d=%d,"),
+    if (nvsStringValue) {
+      StringFormatter::send(stream, F("%d=\""), nvsNumber);
+      for (const char *value = nvsStringValue; *value; ++value) {
+        if (*value == '"' || *value == '\\') stream->write('\\');
+        stream->write(*value);
+      }
+      StringFormatter::send(stream, F("\","));
+    } else {
+      StringFormatter::send(stream, F("%d=%d,"),
          nvsNumber, nvsValue);
+    }
   }
 
   // stream format suitable for web interface
   void streamJSEntry(Print * stream) {
     if (nvsStringValue) {
-      StringFormatter::send(stream, F("NVSTable[%d]=\"%s\";\n"),
-         nvsNumber, nvsStringValue);
-    } else if (nvsValue) {
+      StringFormatter::send(stream, F("NVSTable[%d]=\""), nvsNumber);
+      for (const char *value = nvsStringValue; *value; ++value) {
+        if (*value == '"' || *value == '\\') stream->write('\\');
+        stream->write(*value);
+      }
+      StringFormatter::send(stream, F("\";\n"));
+    } else {
       StringFormatter::send(stream, F("NVSTable[%d]=%d;\n"),
          nvsNumber, nvsValue);
     }
@@ -225,7 +236,6 @@ void NVSTable::streamJSArray(Print * stream) {
 void NVSTable::setNVS(uint16_t nvsNumber, int value, bool autosave) {
   auto e = NVSentry::find(nvsNumber);
   if (!e) {
-    if (value==0) return; // No need to create an entry for a zero value
     e = new NVSentry(nvsNumber);
   }
   e->set(value); // Set the new value
@@ -247,69 +257,59 @@ bool NVSTable::hasNVS(uint16_t nvsNumber) {
 }
 
 void NVSTable::applyChanges(char * changes,bool fromNewBoot) {
-  enum State:byte { WAITING_FOR_ID, READING_ID, WAITING_FOR_VALUE, READING_VALUE, READING_STRING };
-  State state = WAITING_FOR_ID;
-  uint16_t nvsid=0;
-  int nvsval=0; 
-  bool negate=false;
-  int stringStart=0;
+  char *cursor = changes;
+  while (*cursor) {
+    while (*cursor == ',' || *cursor == ' ' || *cursor == '\t' ||
+           *cursor == '\r' || *cursor == '\n') ++cursor;
+    if (!*cursor) break;
 
-  for(int pos=0;changes[pos]!='\0';pos++) {
-    char c = changes[pos];
-    
-    switch(state) {
-      case WAITING_FOR_ID:
-        if (c==',') break; // Ignore separator
-        if (c >= '0' && c <= '9') {
-
-          state = READING_ID;
-          nvsid=c-'0';
-          negate=false;
-          break;
-        }
-        break;
-
-      case READING_ID:
-        if (c == '=') {
-          state = WAITING_FOR_VALUE;
-          nvsval=0;
-          negate = false;
-          break;
-        }
-        // assume syntax is valid 
-        nvsid = 10 * nvsid + (c - '0');
-        break;
-      case WAITING_FOR_VALUE:
-        if (c=='-') {
-          negate = true;
-          state=READING_VALUE;
-          break;
-        }
-        if (c == '"') {
-          state = READING_STRING;
-          stringStart = pos + 1; // Start of string value
-          break;
-        }
-        // assume it's a digit, fall through to READING_VALUE
-        [[fallthrough]];
-      case READING_VALUE:
-        if (c >= '0' && c <= '9') {
-          nvsval = 10 * nvsval + (c - '0');
-          break;
-        }
-        // end of numeric value 
-        if (negate) nvsval = -nvsval;
-        setNVS(nvsid, nvsval,false);
-        state = WAITING_FOR_ID;
-        break;
-      case READING_STRING:
-        if (c !='"') break;
-        // end of string value
-        changes[pos] = '\0'; // Null-terminate the string
-        setNVS(nvsid, &changes[stringStart], false);
-        state = WAITING_FOR_ID; // End of value, reset for next ID
-        break;
+    uint16_t nvsid = 0;
+    while (*cursor >= '0' && *cursor <= '9') {
+      nvsid = static_cast<uint16_t>(nvsid * 10 + (*cursor - '0'));
+      ++cursor;
     }
+    while (*cursor == ' ') ++cursor;
+    if (*cursor != '=') {
+      while (*cursor && *cursor != ',') ++cursor;
+      continue;
+    }
+    ++cursor;
+    while (*cursor == ' ') ++cursor;
+
+    if (*cursor == '"') {
+      ++cursor;
+      char *value = cursor;
+      char *output = cursor;
+      while (*cursor) {
+        if (*cursor == '\\' && (cursor[1] == '"' || cursor[1] == '\\')) {
+          ++cursor;
+          *output++ = *cursor++;
+        } else if (*cursor == '"') {
+          ++cursor;
+          break;
+        } else {
+          *output++ = *cursor++;
+        }
+      }
+      *output = '\0';
+      setNVS(nvsid, value, false);
+    } else {
+      int nvsvalue = 0;
+      bool negate = false;
+      if (*cursor == '-') {
+        negate = true;
+        ++cursor;
+      }
+      while (*cursor >= '0' && *cursor <= '9') {
+        nvsvalue = nvsvalue * 10 + (*cursor - '0');
+        ++cursor;
+      }
+      if (negate) nvsvalue = -nvsvalue;
+      setNVS(nvsid, nvsvalue, false);
+    }
+
+    while (*cursor == ' ') ++cursor;
+    if (*cursor == ',') ++cursor;
   }
   if (NVSTable::saveNeeded() && !fromNewBoot) NVSTable::save(); // Save changes if needed and not during boot
 }
