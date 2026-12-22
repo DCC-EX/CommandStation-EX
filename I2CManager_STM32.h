@@ -314,7 +314,7 @@ void I2CManagerClass::I2C_close() {
  *  (and therefore, indirectly, from I2CRB::wait() and I2CRB::isBusy()).
  ***************************************************************************/
 void I2CManagerClass::I2C_handleInterrupt() {
-  volatile uint16_t temp_sr1, temp_sr2;
+  volatile uint16_t temp_sr1, temp_sr2 = 0;
   (void) temp_sr2; // only used as target for reads
 
   temp_sr1 = s->SR1;

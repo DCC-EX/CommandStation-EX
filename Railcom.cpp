@@ -70,6 +70,8 @@ void Railcom::process(int16_t firstVpin,byte * buffer, byte length) {
                 #ifdef EXRAIL_ACTIVE
                 uint16_t locoid= ((uint16_t)buffer[i+1])<<8 | ((uint16_t)buffer[i+2]);
                 RMFT2::blockEvent(firstVpin+block,locoid,type==ENTER_BLOCK);
+		#else
+		(void)firstVpin;
                 #endif
                 i+=3;
             }
