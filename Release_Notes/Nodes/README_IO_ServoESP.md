@@ -34,9 +34,13 @@ users.
 
 ## Available output GPIOs
 
-The driver validates GPIOs against this exact list:
+The driver validates GPIOs against this exact list for ESP32Wroom:
 
 **GPIO 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33**
+
+For ESP32-C3 it validates against this list:
+
+**GPIO 10, 0, 1, 3**
 
 Only these pins can be selected, even if another pin on a particular ESP32
 board is capable of digital output. Check your board's pinout and any board

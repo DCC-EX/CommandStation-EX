@@ -408,7 +408,7 @@ private:
   #ifdef SANITY_STEPS
     #define EX_TURNTABLE_SANITY_STEPS SANITY_STEPS
   #else
-  #define EX_TURNTABLE_SANITY_STEPS 10000L
+  #define EX_TURNTABLE_SANITY_STEPS 30000L
   #endif
 #endif
 #ifndef EX_TURNTABLE_HOME_SENSITIVITY
@@ -688,6 +688,20 @@ inline void loadConfiguration() {
   stepper->setPinsInverted(
       config.invertDirection, config.invertStep, config.invertEnable);
   configurationLoaded = true;
+
+  DIAG(F("EX-Turntable_OB stepPin %d "), config.stepPin);
+  DIAG(F("EX-Turntable_OB dirPin %d "), config.dirPin);
+  DIAG(F("EX-Turntable_OB enablePin %d "), config.enablePin);
+  DIAG(F("EX-Turntable_OB home pin %d "), config.homeSensorPin);
+  DIAG(F("EX-Turntable_OB limit pin %d "), config.limitSensorPin);
+  DIAG(F("EX-Turntable_OB relay pin %d "), config.relayPin);
+  DIAG(F("EX-Turntable_OB led pin %d "), config.ledPin);
+  DIAG(F("EX-Turntable_OB accessory pin %d "), config.accessoryPin);
+  DIAG(F("EX-Turntable_OB Extra pin 1 %d "), config.extraPins[0]);
+  DIAG(F("EX-Turntable_OB Extra pin 2 %d "), config.extraPins[1]);
+  DIAG(F("EX-Turntable_OB Extra pin 3 %d "), config.extraPins[2]);
+  DIAG(F("EX-Turntable_OB Extra pin 4 %d "), config.extraPins[3]);
+  DIAG(F("EX-Turntable_OB invert enable %d "), config.invertEnable);
 }
 
 inline bool homeSensorState() {
@@ -1106,6 +1120,9 @@ inline void EXTurntable_OB::_begin() {
   EXTurntableOnboard::begin();
   _stepperStatus = EXTurntableOnboard::isBusy();
   _previousStatus = _stepperStatus;
+  if (_stepperStatus && _currentActivity == Home) {
+    _broadcastStatus(_firstVpin, _stepperStatus, _currentActivity);
+  }
 #ifdef DIAG_IO
   _display();
 #endif

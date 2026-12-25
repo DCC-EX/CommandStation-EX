@@ -1,5 +1,32 @@
 const oledScreens = new Map();
 
+function positionOLEDscreens() {
+  const logEl = document.getElementById('log');
+  if (!logEl || !logEl.parentNode) return;
+
+  const rect = logEl.getBoundingClientRect();
+  const parentRect = logEl.parentNode.getBoundingClientRect();
+  const bottomOffset = rect.bottom - parentRect.top;
+  let topOffset = rect.top - parentRect.top;
+
+  const screens = Array.from(oledScreens.entries())
+    .sort(([a], [b]) => a - b);
+  for (const [, screen] of screens) {
+    screen.wrapper.style.top = topOffset + 'px';
+    screen.wrapper.style.right = '30px';
+    screen.wrapper.style.width = 'auto';
+    screen.wrapper.style.height = 'auto';
+    screen.frame.style.maxHeight = Math.max(0, bottomOffset - topOffset) + 'px';
+    screen.frame.style.overflowY = 'auto';
+
+    if (screen.frame.style.display !== 'none') {
+      topOffset += screen.wrapper.offsetHeight + 10;
+    }
+  }
+}
+
+window.addEventListener('resize', positionOLEDscreens);
+
 function syncOLEDWidths() {
   // Find the maximum natural width among all screens
   let maxWidth = 0;
@@ -60,31 +87,6 @@ function OLED(screenNum, row, text) {
     if (logEl) {
       logEl.parentNode.style.position = 'relative';
       logEl.parentNode.appendChild(wrapper);
-      
-      // Position screens over the right side of textarea, stacked vertically
-      const updatePosition = () => {
-        const rect = logEl.getBoundingClientRect();
-        const parentRect = logEl.parentNode.getBoundingClientRect();
-        
-        // Calculate vertical offset based on screen number and previously positioned screens
-        let topOffset = rect.top - parentRect.top;
-        let screenIndex = 0;
-        for (const [num, screen] of oledScreens) {
-          if (num < screenNum) {
-            topOffset += screen.wrapper.offsetHeight + 10; // Add height of previous screen + gap
-          }
-        }
-        
-        wrapper.style.top = topOffset + 'px';
-        wrapper.style.right = '30px';
-        wrapper.style.width = 'auto';
-        wrapper.style.height = 'auto';
-        frame.style.maxHeight = (rect.height - topOffset + (rect.top - parentRect.top)) + 'px';
-        frame.style.overflowY = 'auto';
-      };
-      updatePosition();
-      window.addEventListener('resize', updatePosition);
-      window.addEventListener('scroll', updatePosition);
     }
     
     oledScreens.set(screenNum, {
@@ -115,6 +117,7 @@ function OLED(screenNum, row, text) {
   // Sync all screen widths to match the widest one
   syncOLEDWidths();
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';
+  positionOLEDscreens();
 }
 
 async function tick(){

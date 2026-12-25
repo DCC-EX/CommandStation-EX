@@ -3,8 +3,17 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.9.30"
+#define VERSION "5.9.32"
+// 5.9.32 - bugfix Fastclock issues #588
+//          <JC> returns <jC time rate>
+//          <JC time rate> checks time<1440
+//          <JC time rate> broadcasts if only rate changes
+//        - prevent overlapping of oled displays on browser page
+// 5.9.31 - fix NVST handling of system values
+//        - fix nodes menu on config html page
 // 5.9.30 - Fix neopixel signal bug (not resetting blink) 
+//        - move [ESP32-IDF5] to use espressif @ ~8.0.0
+//          ensures complete toolchain is at IDF5
 //        - <I > node turntable updates from Springlake via discord
 //        - <D SHARE> will kick off node sharing sequence for testing
 // 5.9.29 - fix display share screen 0 bug
