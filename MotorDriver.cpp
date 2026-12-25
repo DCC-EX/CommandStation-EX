@@ -438,11 +438,23 @@ void MotorDriver::throttleInrush(bool on) {
 #ifdef MOTOR_SHIELD_TYPE
   byte duty = on ? 207 : 0; // duty of 81% at 62500Hz this gives pauses of 3usec
 #if defined(ARDUINO_ARCH_ESP32)
+  TRACK_MODE tm = getMode();
   if(on) {
+    if (tm & TRACK_MODIFIER_RAILCOM) {
+      // release the brake pin from RAILCOM/cutout duty temporarily
+      gpio_reset_pin((gpio_num_t)brakePin);
+      digitalWrite(brakePin, LOW);
+    }
     DCCTimer::DCCEXInrushControlOn(brakePin, duty, invertBrake);
   } else {
     ledcDetachPin(brakePin); // not DCCTimer::DCCEXledcDetachPin() as we have not
                              // registered the pin in the pin to channel array
+    if (tm & TRACK_MODIFIER_RAILCOM) {
+      if(tm & TRACK_MODE_MAIN)
+	RMTChannel::addRCPin(getBrakePinSigned(), false /* not booster */);
+      if(tm & TRACK_MODE_BOOST)
+	RMTChannel::addRCPin(getBrakePinSigned(), true /* booster */);
+    }
   }
 #elif defined(ARDUINO_ARCH_STM32)
   if(on) {
