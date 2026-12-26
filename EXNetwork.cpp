@@ -145,6 +145,11 @@ void EXNetwork::restartNetworkServices() {
        txStarted, throttleStarted, nodeStarted);
 
   _SHIM_::networkRestored();
+#if defined(ETHERNET_CS_PIN) && !defined(ARDUINO_ARCH_ESP32)
+  if (EthernetInterface::serversNeedRestart()) {
+    _SHIM_::startServers(throttleServer, webServer);
+  }
+#endif
   DIAG(F("Network service recovery complete: IP %s"),
        _SHIM_::getIPAddress().toString().c_str());
 }

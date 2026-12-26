@@ -93,6 +93,8 @@
 #undef IFGTE
 #undef IFLOCO
 #undef IFLT
+#undef IFNODE_STATUS_VPIN
+#undef IFNODE_SYNC_VPIN
 #undef IFNOT
 #undef IFNVS
 #undef IFRANDOM 
@@ -129,7 +131,13 @@
 #undef NEOPIXEL
 #undef NEOPIXEL_OFF
 #undef NEOPIXEL_SIGNAL
+#undef NODE_OFFLINE_TIMEOUT_MS
+#undef NODE_PEERS
+#undef NODE_RESET_SYNC
+#undef NODE_SCREEN
 #undef NODE_SHARE_SCREEN0
+#undef NODE_STATUS_VPIN
+#undef NODE_SYNC_VPIN
 #undef ACON
 #undef ACOF
 #undef ONACON

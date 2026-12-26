@@ -16,10 +16,12 @@ This update introduces fixed peer slot pre-assignment, automated node health mon
   Resets both WiFi and Ethernet preferences in NVS to factory defaults, tears down active network interfaces, and re-initializes the network stack.
 * **`<C WIFI BOTH>`** *(ESP32 only)*
   Allows WiFi to run concurrently alongside Ethernet so additional wireless throttles can connect while the Command Station communicates over wired Ethernet. Appends `-t` to the WiFi hostname/mDNS name to avoid mDNS name collisions.
+* **`<C NODE RESET_SYNC>`** Resets all `NODE_SYNC_VPIN` virtual sensor flags back to `0` (LOW) after a resync event has been acknowledged.
+
 
 ### Internal Node-to-Node Multicast Commands
 * **`<n "name" "ipAddress" hashLo hashHi>`**
-  Broadcast every 60 seconds by each node as a heartbeat containing a 30-bit FNV-1a state hash (split into two 15-bit integers) of its owned turnouts, sensors, and shared VPINs.
+  Broadcast every 30 seconds by each node as a heartbeat containing a 30-bit FNV-1a state hash (split into two 15-bit integers) of its owned turnouts, sensors, and shared VPINs.
 * **`<R "name">`**
   Targeted resync request automatically sent when a node detects a heartbeat state hash mismatch, prompting the target peer to re-broadcast its current state.
 
@@ -39,22 +41,35 @@ This update introduces fixed peer slot pre-assignment, automated node health mon
 
 ## New Configuration Defines
 
-### Node Management & Status (`config.h` / `platformio.ini`)
+### Node Management & Status (`config.h` / `platformio.ini` / `myAutomation.h`)
+  Commands have been updated for use in myAutomation.h
 * **`NODE_PEERS`**
   Pre-assigns peer node names to fixed slots starting at Slot 1 (Slot 0 is reserved for the local host) at boot before peers come online.
+  * `myAutomation.h`: `NODE_PEERS("NodeA", "NodeB")`
   * `config.h`: `#define NODE_PEERS "NodeA", "NodeB"`
   * `platformio.ini`: `-DNODE_PEERS='"NodeA","NodeB"'`
 * **`NODE_STATUS_VPIN`**
   Maps node online/offline states to consecutive virtual sensors starting at the specified base VPIN (`NODE_STATUS_VPIN + slot`, where `0` = online and `1` = offline).
+  `NODE_STATUS_VPIN(900,20)`
+* **`IFNODE_STATUS_VPIN(vpin, count...)`** Conditional block that evaluates true if any node status VPIN in the range (all allocated slots by default, or limited to the first `count` slots) is offline/active (`1`).
+  `IFNODE_STATUS_VPIN(900)`
+* **`NODE_SYNC_VPIN`**
+  Sets virtual flag to report that a state hash mismatch and resync have occurred.
+  `NODE_SYNC_VPIN(920,20)`
+* **`IFNODE_SYNC_VPIN(vpin, count...)`** Conditional block that evaluates true if any sync VPIN in the range (all allocated slots by default, or limited to the first `count` slots) is active (`1`).
+  `IFNODE_SYNC_VPIN(920)`
+* **`NODE_RESET_SYNC`** Clears all `NODE_SYNC_VPIN` flags back to `0` from within an EXRAIL sequence.
+  `NODE_RESET_SYNC`
 * **`NODE_SCREEN`**
   Renders a live node status table onto the specified OLED/LCD screen ID and optional starting row (e.g., `#define NODE_SCREEN 2` or `#define NODE_SCREEN 2, 1`).
+  `NODE_SCREEN(0,8)` to display on the OLED, screen 0.
 * **`NODE_OFFLINE_TIMEOUT_MS`**
   Sets the silence timeout in milliseconds before a peer node is marked `OFFLINE` (defaults to `135000UL` / 135 seconds).
 
 ### Ethernet Hardware & Build Configuration
 * **`ETHERNET_PINS` & `ETHERNET_PINS_OVERRIDE`**
   Selects predefined SPI/RMII pinout presets (`CSB1_SPI`, `ESP32_SPI`, `ESP32_SPI2`, `NUCLEO64_SPI1`, `NUCLEO64_SPI2`, `NUCLEO144_SPI2`, `NUCLEO144_SPI2B`, `NUCLEO144_F4X9`). `ETHERNET_PINS_OVERRIDE` allows `platformio.ini` build flags to override `config.h`.
-* **`ETHERNET_SCK_PIN`, `ETHERNET_MISO_PIN`, `ETHERNET_MOSI_PIN`, `ETHERNET_RST_PIN`**
+* **`ETHERNET_CS_PIN`, `ETHERNET_SCK_PIN`, `ETHERNET_MISO_PIN`, `ETHERNET_MOSI_PIN`, `ETHERNET_RST_PIN`**
   Enables custom SPI pin overrides for W5500 Ethernet modules on ESP32 and STM32 (set `ETHERNET_RST_PIN` to `-1` to disable hardware reset pulsing).
 * **`DCCHOSTNAME`**
   Compile-time override (e.g., `-DDCCHOSTNAME='"MyCS"'`) that forces the device hostname in NVS on boot.

@@ -97,6 +97,7 @@ enum OPCODE : byte {OPCODE_THROW,OPCODE_CLOSE,OPCODE_TOGGLE_TURNOUT,
              OPCODE_XSAVE_SPEED,OPCODE_XRESTORE_SPEED,
              OPCODE_RANDOM_CALL,OPCODE_RANDOM_FOLLOW,
              OPCODE_CONSIST,
+             OPCODE_NODE_RESET_SYNC,
              
              // OPcodes below this point are skip-nesting IF operations
              // placed here so that they may be skipped as a group
@@ -117,6 +118,7 @@ enum OPCODE : byte {OPCODE_THROW,OPCODE_CLOSE,OPCODE_TOGGLE_TURNOUT,
              OPCODE_IFBITMAP_ALL,OPCODE_IFBITMAP_ANY,
              OPCODE_IF_ROUTE_ACTIVE,OPCODE_IF_ROUTE_INACTIVE,
              OPCODE_IF_ROUTE_HIDDEN,OPCODE_IF_ROUTE_DISABLED,
+             OPCODE_IFNODE_SYNC_VPIN,OPCODE_IFNODE_STATUS_VPIN,
 
              END_OF_VALID_OPCODES  // remains at the end 
              };

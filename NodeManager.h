@@ -64,6 +64,12 @@ struct PendingTurnoutCmd {
   unsigned long nextSendMs;
 };
 
+struct PendingSensorCmd {
+  VPIN vpin;
+  char cmd;
+  uint8_t retriesLeft;
+  unsigned long nextSendMs;
+};
 class NodeManager {
     public:
         static void setup(bool enabled);
@@ -76,7 +82,15 @@ class NodeManager {
         static void parse(byte * cmd, const IPAddress &senderIP = IPAddress(0, 0, 0, 0));
         static uint8_t getCurrentSenderSlot();
         static bool isSlotOnline(uint8_t slot);
-        static void setStatusBaseVpin(int16_t baseVpin);
+        static void setStatusBaseVpin(int16_t baseVpin, uint16_t maxCount = 0);
+        static void setSyncBaseVpin(int16_t baseVpin, uint16_t maxCount = 0);
+        static void setNodeScreen(int16_t screenId, uint8_t baseRow = 0);
+        static void setOfflineTimeout(unsigned long timeoutMs);
+        static void addConfiguredPeers(const char * const *peers, size_t count);
+
+        static void resetAllSync();
+        static bool anySyncActive(VPIN baseVpin, uint16_t count = 0);
+        static bool anyStatusActive(VPIN baseVpin, uint16_t count = 0);
         static bool isEnabled();
         static OtherNode * firstOtherNode;
         static void shareNodeNameToCS();
@@ -94,6 +108,7 @@ class NodeManager {
         static unsigned long sodTime;
         static unsigned long nextHeartbeatTime;
         static PendingTurnoutCmd pendingTurnouts[4];
+        static PendingSensorCmd pendingSensors[6];
     
 };
 #endif // NODEMANAGER_H

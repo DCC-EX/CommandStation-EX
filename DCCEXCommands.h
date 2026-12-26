@@ -383,6 +383,9 @@ ZZ(C,NODE,ON) // @V6 (testing only) Enable Node mode without throttle support
 				EXNetwork::teardown();
 				EXNetwork::setup();
 
+ZZ(C,NODE,RESET_SYNC) // @V6 Reset all NODE_SYNC_VPIN flags 
+        NodeManager::resetAllSync();
+
 #if defined(ARDUINO_ARCH_ESP32)
 // WIFI and similar ESP32 - only stuff 
 #ifdef BOOSTER_INPUT

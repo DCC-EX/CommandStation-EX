@@ -106,6 +106,8 @@ class EthernetInterface {
 #endif
 #if defined(ETHERNET_CS_PIN)
   static bool needsWebServerRestart();
+  static bool serversNeedRestartFlag;
+  static bool serversNeedRestart();
 #endif
   static void teardown();
   static bool startUDPListener(const IPAddress &ip, uint16_t port);
@@ -125,11 +127,12 @@ class EthernetInterface {
   static void startServers(Server &throttle, Server &web) {
 #if defined(ETHERNET_CS_PIN)
     static bool started = false;
-    if (started) return;
+    if (started && !serversNeedRestartFlag) return;
 #endif
     throttle.begin();
     web.begin();
 #if defined(ETHERNET_CS_PIN)
+    serversNeedRestartFlag = false; 
     started = true;
 #endif
   }

@@ -191,6 +191,25 @@ bool EthernetInterface::needsWebServerRestart() {
   w5500Port80NeedsRestart = false;
   return needed;
 }
+
+bool EthernetInterface::serversNeedRestartFlag = false;
+
+bool EthernetInterface::serversNeedRestart() {
+  const bool needed = EthernetInterface::serversNeedRestartFlag;
+  EthernetInterface::serversNeedRestartFlag = false;
+  return needed;
+}
+
+#ifdef ARDUINO_ARCH_STM32
+static void softResetW5500() {
+  SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
+  W5100.writeMR(0x80);
+  SPI.endTransaction();
+  delay(20);
+  Ethernet.init(ETHERNET_CS_PIN);
+  EthernetInterface::serversNeedRestartFlag = true;
+}
+#endif
 #endif
 
 static bool bindW5500Multicast(EthernetUDP &udp, const IPAddress &multicastIP, uint16_t port) {
@@ -246,14 +265,14 @@ bool EthernetInterface::receiveUDPPacket() {
       int packetSize = listener.udp.available();
       if (packetSize <= 2) {
         listener.udp.flush();
-				continue;
-			 }
+        continue;
+       }
       byte packetBuffer[EXNETWORK_UDP_MAX_SIZE+1]; 
       int length = listener.udp.read(packetBuffer, EXNETWORK_UDP_MAX_SIZE);
       if (length < packetSize) {
-				listener.udp.flush();
-				continue;
-		  }
+        listener.udp.flush();
+        continue;
+      }
       const IPAddress remoteIP = listener.udp.remoteIP();
       if (remoteIP != getIPAddress() && remoteIP != Ethernet.localIP())
         EXNetworkUdp::addPacket(true, remoteIP, listener.port, packetBuffer, length);
@@ -298,10 +317,10 @@ bool EthernetInterface::setup()
   connected=false;
   DIAG(F("Ethernet starting (with mDNS). Please be patient, especially if no cable is connected!"));
 
-	if (!EXNetworkPreferences::getEthernetEnabled()) {
-		DIAG(F(" Ethernet disabled in preferences "));
-		return false;
-	}
+  if (!EXNetworkPreferences::getEthernetEnabled()) {
+    DIAG(F(" Ethernet disabled in preferences "));
+    return false;
+  }
 
   byte mac[6];
   DCCTimer::getSimulatedMacAddress(mac);
@@ -461,9 +480,11 @@ void EthernetInterface::loop()
   if (!connected) {
     if (!EXNetworkPreferences::getEthernetEnabled()) return;
 #ifdef ETHERNET_CS_PIN
-    if (Ethernet.linkStatus() == LinkON) {
+    if (Ethernet.hardwareStatus() != EthernetNoHardware &&
+        Ethernet.linkStatus() == LinkON) {
       byte mac[6];
       DCCTimer::getSimulatedMacAddress(mac);
+      softResetW5500();
 #ifdef IP_ADDRESS
       static IPAddress myIP(IP_ADDRESS);
       Ethernet.begin(mac, myIP);
@@ -484,7 +505,7 @@ void EthernetInterface::loop()
     if (Ethernet.linkStatus() == LinkON && Ethernet.localIP() != IPAddress(0, 0, 0, 0)) {
       ETH->MACFFR |= (1UL << 4);
       connected = true;
-		}
+    }
 #endif
     if (connected) {
       warnedAboutLink = false;
@@ -500,6 +521,15 @@ void EthernetInterface::loop()
   }
       
     if (Ethernet.linkStatus() == LinkOFF){
+#ifdef ETHERNET_CS_PIN
+    if (Ethernet.hardwareStatus() == EthernetNoHardware) {
+      softResetW5500();
+      EXNetwork::restartNetworkServices();
+      return;
+    }
+#endif
+    // Only return early once warnedAboutLink is true
+    if (warnedAboutLink) return;
     linkOnCandidateSince = 0;
     if (!warnedAboutLink) {
       if (linkOffCandidateSince == 0) linkOffCandidateSince = now;
@@ -533,6 +563,7 @@ void EthernetInterface::loop()
       stopUDPTx();
       stopUDPListeners();
       udpMdns.stop();
+      softResetW5500();
       if (Ethernet.begin(mac, 5000, 2000) == 0 || Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
         connected = false;
         return;
@@ -616,10 +647,10 @@ bool EthernetInterface::setup()
   DIAG(F("Ethernet: No hardware/pins compiled, using WiFi"));
   return false;
 #else
-	if (!EXNetworkPreferences::getEthernetEnabled()) {
-		DIAG(F("Ethernet disabled in preferences"));
-		return false;
-	}
+  if (!EXNetworkPreferences::getEthernetEnabled()) {
+    DIAG(F("Ethernet disabled in preferences"));
+    return false;
+  }
   DIAG(F("Ethernet (W5500) starting (with mDNS). Please be patient, especially if no cable is connected!"));
   DIAG(F("SPI Pins: CS = %d, SCK = %d, MISO = %d, MOSI = %d, RST = %d"), ETHERNET_CS_PIN,ETHERNET_SCK_PIN,ETHERNET_MISO_PIN,ETHERNET_MOSI_PIN,ETHERNET_RST_PIN);
   #if defined(ETHERNET_RST_PIN) && ETHERNET_RST_PIN >= 0
@@ -754,13 +785,13 @@ void EthernetInterface::teardown() {
   connected = false;
 #if defined(HAS_ETHERNET_HW)
   mdns.end();
-	#if defined(ETHERNET_RST_PIN) && ETHERNET_RST_PIN >= 0
-		pinMode(ETHERNET_RST_PIN, OUTPUT);
-		digitalWrite(ETHERNET_RST_PIN, LOW);
-		delay(10);
-		digitalWrite(ETHERNET_RST_PIN, HIGH);
-		delay(50);
-	#endif
+  #if defined(ETHERNET_RST_PIN) && ETHERNET_RST_PIN >= 0
+    pinMode(ETHERNET_RST_PIN, OUTPUT);
+    digitalWrite(ETHERNET_RST_PIN, LOW);
+    delay(10);
+    digitalWrite(ETHERNET_RST_PIN, HIGH);
+    delay(50);
+  #endif
     SPI.end();
 #endif
 }
@@ -861,17 +892,17 @@ void EthernetInterface::loop()
                now, Ethernet.localIP().toString().c_str());
           warnedAboutLink = false;
           confirmingLink = false;
-					if (Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
-						byte mac[6];
-						if (!getEthernetMacAddress(mac)) return;
+          if (Ethernet.localIP() == IPAddress(0, 0, 0, 0)) {
+            byte mac[6];
+            if (!getEthernetMacAddress(mac)) return;
 #ifdef IP_ADDRESS
             static IPAddress myIP(IP_ADDRESS);
             Ethernet.begin(mac, myIP);
 #else
-						if (Ethernet.begin(mac, 5000, 2000) == 0 || Ethernet.localIP() == IPAddress(0, 0, 0, 0)) return;
+            if (Ethernet.begin(mac, 5000, 2000) == 0 || Ethernet.localIP() == IPAddress(0, 0, 0, 0)) return;
 #endif
-						LCD(7, F(" IP: %s"), Ethernet.localIP().toString().c_str());
-					}
+            LCD(7, F(" IP: %s"), Ethernet.localIP().toString().c_str());
+          }
           ethernetLinkRestored = true;
           DIAG(F("Ethernet recovery event queued"));
         }
