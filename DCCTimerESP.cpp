@@ -238,7 +238,11 @@ void DCCTimer::DCCEXanalogWrite(uint8_t pin, int value, bool invert) {
 
 void DCCTimer::DCCEXInrushControlOn(uint8_t pin, int duty, bool inverted) {
   // this uses hardcoded channel 0
-  ledcSetup(0, 62500, 8);
+  static bool first=true;
+  if (first) { // ledcSetup is "expensive" in the 750uSec range so only do it once
+    first = false;
+    ledcSetup(0, 62500, 8);
+  }
   DCCEXledcAttachPin(pin, 0, inverted);
   ledcWrite(0, duty);
 }

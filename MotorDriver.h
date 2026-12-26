@@ -353,6 +353,9 @@ class MotorDriver {
     int progTripValue;
     int  lastCurrent; //temp value
     int  tripValue;   //temp value
+#if defined(ARDUINO_ARCH_ESP32)
+    bool inThrottling = false;
+#endif
 #ifdef ANALOG_READ_INTERRUPT
     volatile unsigned long sampleCurrentTimestamp;
     volatile uint16_t sampleCurrent;

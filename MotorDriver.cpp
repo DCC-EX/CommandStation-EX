@@ -29,6 +29,11 @@
 #include "DCCTimer.h"
 #include "DIAG.h"
 #include "EXRAIL2.h"
+#if defined(ARDUINO_ARCH_ESP32)
+#include "hal/gpio_hal.h"
+//#include "esp_hw_support/include/esp_private/esp_gpio_reserve.h"
+//extern uint64_t esp_gpio_revoke(uint64_t gpio_mask);
+#endif
 
 unsigned long MotorDriver::globalOverloadStart = 0;
 
@@ -440,20 +445,38 @@ void MotorDriver::throttleInrush(bool on) {
 #if defined(ARDUINO_ARCH_ESP32)
   TRACK_MODE tm = getMode();
   if(on) {
-    if (tm & TRACK_MODIFIER_RAILCOM) {
-      // release the brake pin from RAILCOM/cutout duty temporarily
-      gpio_reset_pin((gpio_num_t)brakePin);
-      digitalWrite(brakePin, LOW);
+    if (!inThrottling) {
+      inThrottling = true;
+      uint8_t bp = getBrakePin(); // generic way to get unsigned pin
+      if (tm & TRACK_MODIFIER_RAILCOM) {
+	// release the brake pin from RAILCOM/cutout duty temporarily
+	// DIAG(F("Release RC pin %d"), bp);
+	// this does not use gpio_reset_pin because of speed
+	gpio_hal_iomux_func_sel(GPIO_PIN_MUX_REG[bp], PIN_FUNC_GPIO);
+	pinMode(bp, OUTPUT);
+	digitalWrite(bp, invertBrake ? LOW : HIGH);
+      } else {
+	// DIAG(F("Enter throttling"), bp);
+      }
+      // debug stuff, this makes a 40usec pulse for scope
+      // digitalWrite(bp, LOW);
+      // delayMicroseconds(40);
+      // digitalWrite(bp, HIGH);
+      // delayMicroseconds(40);
+      // digitalWrite(bp, LOW);
+      DCCTimer::DCCEXInrushControlOn(bp, duty, invertBrake);
     }
-    DCCTimer::DCCEXInrushControlOn(brakePin, duty, invertBrake);
   } else {
-    ledcDetachPin(brakePin); // not DCCTimer::DCCEXledcDetachPin() as we have not
-                             // registered the pin in the pin to channel array
-    if (tm & TRACK_MODIFIER_RAILCOM) {
-      if(tm & TRACK_MODE_MAIN)
-	RMTChannel::addRCPin(getBrakePinSigned(), false /* not booster */);
-      if(tm & TRACK_MODE_BOOST)
-	RMTChannel::addRCPin(getBrakePinSigned(), true /* booster */);
+    if (inThrottling) {
+      inThrottling = false;
+      ledcDetachPin(brakePin); // not DCCTimer::DCCEXledcDetachPin() as we have not
+                               // registered the pin in the pin to channel array
+      if (tm & TRACK_MODIFIER_RAILCOM) {
+	if(tm & TRACK_MODE_MAIN)
+	  RMTChannel::addRCPin(getBrakePinSigned(), false /* not booster */);
+	if(tm & TRACK_MODE_BOOST)
+	  RMTChannel::addRCPin(getBrakePinSigned(), true /* booster */);
+      }
     }
   }
 #elif defined(ARDUINO_ARCH_STM32)
