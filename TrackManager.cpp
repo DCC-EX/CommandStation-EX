@@ -417,7 +417,8 @@ bool TrackManager::parseEqualSign(Print *stream, int16_t params, int16_t p[])
         return setTrackMode(p[0],TRACK_MODE_MAIN_INV|TRACK_MODIFIER_RAILCOM);
     if (params==2  && p[1]=="MAIN_AUTO"_hk)                                       // <= id MAIN_AUTO>
         return setTrackMode(p[0],TRACK_MODE_MAIN_AUTO);
-    if (TRACK_MODIFIER_RAILCOM != 0 && params==2  && p[1]=="MAIN_AUTO_RAILCOM"_hk)// <= id MAIN_AUTO_RAILCOM>
+    if (TRACK_MODIFIER_RAILCOM != 0 && params==2  &&
+	(p[1]=="MAIN_AUTO_RAILCOM"_hk || p[1]=="MAIN_RAILCOM_AUTO"_hk))          // <= id MAIN_AUTO_RAILCOM>
         return setTrackMode(p[0],TRACK_MODE_MAIN_AUTO|TRACK_MODIFIER_RAILCOM);
     
 #ifndef DISABLE_PROG
@@ -440,7 +441,26 @@ bool TrackManager::parseEqualSign(Print *stream, int16_t params, int16_t p[])
     if (TRACK_MODE_BOOST_AUTO != 0 &&        // compile time optimization
 	params==2  && p[1]=="BOOST_AUTO"_hk)               // <= id BOOST_AUTO>
         return setTrackMode(p[0],TRACK_MODE_BOOST_AUTO);
+    if (TRACK_MODIFIER_RAILCOM != 0 && TRACK_MODE_BOOST != 0 &&
+	params==2  && p[1]=="BOOST_RAILCOM"_hk)                    // <= id BOOST_RAILCOM>
+        return setTrackMode(p[0],TRACK_MODE_BOOST|TRACK_MODIFIER_RAILCOM);
+    if (TRACK_MODIFIER_RAILCOM != 0 && TRACK_MODE_BOOST_INV != 0 &&
+	params==2  && p[1]=="BOOST_INV_RAILCOM"_hk)                // <= id BOOST_INV_RAILCOM>
+        return setTrackMode(p[0],TRACK_MODE_BOOST_INV|TRACK_MODIFIER_RAILCOM);
+    if (TRACK_MODIFIER_RAILCOM != 0 && TRACK_MODE_BOOST_AUTO != 0 &&
+	params==2  && (p[1]=="BOOST_AUTO_RAILCOM"_hk ||
+		       p[1]=="BOOST_RAILCOM_AUTO"_hk))             // <= id BOOST_AUTO_RAILCOM>
+        return setTrackMode(p[0],TRACK_MODE_BOOST_AUTO|TRACK_MODIFIER_RAILCOM);
 #endif
+    if (TRACK_MODIFIER_RAILCOM != 0 &&
+	params==2  && p[1]=="RAILCOM"_hk) {                // <= id RAILCOM>
+      if (track[p[0]]==NULL) return false;
+      // cutout can only be added to a MAIN or BOOST track
+      TRACK_MODE oldmode = track[p[0]]->getMode();
+      if (!(oldmode & (TRACK_MODE_MAIN|TRACK_MODE_BOOST)))
+        return false;
+      return setTrackMode(p[0], oldmode | TRACK_MODIFIER_RAILCOM);
+    }
     if (params==2  && p[1]=="AUTO"_hk)                     // <= id AUTO>
       return setTrackMode(p[0], track[p[0]]->getMode() | TRACK_MODIFIER_AUTO);
 
