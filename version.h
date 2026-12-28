@@ -3,7 +3,9 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.9.32"
+#define VERSION "5.9.33"
+// 5.9.33 - bugfix progCounter updated to int32_t
+//          bugfix pause railcom cutout during inrush throttling via brake pin
 // 5.9.32 - bugfix Fastclock issues #588
 //          <JC> returns <jC time rate>
 //          <JC time rate> checks time<1440
