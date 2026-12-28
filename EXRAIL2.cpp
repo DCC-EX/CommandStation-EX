@@ -91,8 +91,8 @@ uint32_t RMFT2::getOperand(byte n) {
 }
 
 // getOperand static version, must be provided prog counter from loop etc.
-uint32_t RMFT2::getOperand(int progCounter,byte n, bool atBoot) {
-  int offset=progCounter+1+(n*fixedOpcodeLength);
+uint32_t RMFT2::getOperand(int32_t progCounter,byte n, bool atBoot) {
+  int32_t offset=progCounter+1+(n*fixedOpcodeLength);
   byte b3=GETHIGHFLASH(RouteCode,offset);
   byte b2=GETHIGHFLASH(RouteCode,offset+1);
   byte b1=GETHIGHFLASH(RouteCode,offset+2);
@@ -153,7 +153,7 @@ int16_t LookList::size() {
 }
 
 LookList* RMFT2::LookListLoader(OPCODE op1, OPCODE op2, OPCODE op3) {
-  int progCounter;
+  int32_t progCounter;
   int16_t count=0;
   // find size for list
   for (progCounter=0;; SKIPOP) {
@@ -241,7 +241,7 @@ LookList* RMFT2::LookListLoader(OPCODE op1, OPCODE op2, OPCODE op3) {
  
     // configure any input pins, and create any ON* catchers
 
-  int progCounter;
+  int32_t progCounter;
   for (progCounter=0;; SKIPOP){
     byte opcode=GET_OPCODE;
     if (opcode==OPCODE_ENDEXRAIL) break;
@@ -302,7 +302,7 @@ LookList* RMFT2::LookListLoader(OPCODE op1, OPCODE op2, OPCODE op3) {
 
 
 char RMFT2::getRouteType(int16_t id) {
-  int16_t progCounter=routeLookup->find(id);
+  auto progCounter=routeLookup->find(id);
   if (progCounter>=0) {
     byte type=GET_OPCODE; 
     if (type==OPCODE_ROUTE) return 'R';
@@ -312,7 +312,7 @@ char RMFT2::getRouteType(int16_t id) {
 }
 
 
-RMFT2::RMFT2(int progCtr, int16_t _loco, bool _invert) {
+RMFT2::RMFT2(int32_t progCtr, int16_t _loco, bool _invert) {
   progCounter=progCtr;
 
   // get an unused  task id from the flags table
