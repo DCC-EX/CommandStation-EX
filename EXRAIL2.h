@@ -184,7 +184,7 @@ class LookList {
    public:
     static void begin();
     static void loop();
-    RMFT2(int progCounter, int16_t cab=0, bool invert=false);
+    RMFT2(int32_t progCounter, int16_t cab=0, bool invert=false);
     ~RMFT2();
     static void readLocoCallback(int16_t cv);
     static void createNewTask(int route, uint16_t cab);
@@ -218,7 +218,7 @@ private:
     static int16_t progtrackLocoId;
     static LookList* LookListLoader(OPCODE op1,
                       OPCODE op2=OPCODE_ENDEXRAIL,OPCODE op3=OPCODE_ENDEXRAIL);
-    static uint32_t getOperand(int progCounter,byte n, bool atBoot=false);
+    static uint32_t getOperand(int32_t progCounter,byte n, bool atBoot=false);
     
     static void ifAllFunc(const int16_t * vpinList, int16_t count); 
     static void ifAnyFunc(const int16_t * vpinList, int16_t count);
