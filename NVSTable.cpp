@@ -50,7 +50,26 @@ class NVSentry {
         if (e->nvsNumber == number) return e;
       }
       return nullptr;
-    } 
+    }
+
+    // Remove an NVS entry by number.
+    static bool remove(uint16_t number) {
+      NVSentry **entry = &first;
+      while (*entry) {
+        if ((*entry)->nvsNumber == number) {
+          NVSentry *removed = *entry;
+          *entry = removed->next;
+          if (removed->nvsStringValue) {
+            free(removed->nvsStringValue);
+          }
+          delete removed;
+          savePending = true;
+          return true;
+        }
+        entry = &(*entry)->next;
+      }
+      return false;
+    }
     
     // Set the numeric value of this NVS entry.
     void set(int value) {
@@ -234,6 +253,11 @@ void NVSTable::streamJSArray(Print * stream) {
 }
 
 void NVSTable::setNVS(uint16_t nvsNumber, int value, bool autosave) {
+  if (value == 0) {
+    NVSentry::remove(nvsNumber);
+    if (autosave && NVSentry::savePending) save();
+    return;
+  }
   auto e = NVSentry::find(nvsNumber);
   if (!e) {
     e = new NVSentry(nvsNumber);
