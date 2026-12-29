@@ -62,7 +62,7 @@ public:
   static void startServers(Server &throttle, Server &web) {
 #if defined(ETHERNET_CS_PIN)
     static bool started = false;
-    if (started) return;
+    if (started && !EthernetInterface::serversNeedRestart()) return;
 #endif
     throttle.begin();
     web.begin();

@@ -147,13 +147,18 @@ async function sendCommandNow(raw) {
   }
 }
 
+let inFlight = false;
 async function tick(){
+let timer = null;
 try{
-if(!paused && logEl.selectionStart===logEl.selectionEnd){
+if(!inFlight && !paused && logEl.selectionStart===logEl.selectionEnd){
+  inFlight = true;
   const chunk=2048;
   const uri='/log?from='+seq+'&chunk='+chunk;
   console.log("Fetching URI:", uri);
-  const r=await fetch(uri,{cache:'no-store'});
+  const ctrl = new AbortController();
+  timer = setTimeout(() => ctrl.abort(), 3000);
+  const r= await fetch( uri,{ cache:'no-store', signal: ctrl.signal });
   if(r.ok){
     const t=await r.text();
     const nowMs=r.headers.get('X-Now-Ms');
@@ -197,6 +202,7 @@ if(!paused && logEl.selectionStart===logEl.selectionEnd){
 }catch(e){
 stat.textContent='offline';
 }finally{
+if (timer) clearTimeout(timer);
 inFlight = false;
 }
 setTimeout(tick, 400);

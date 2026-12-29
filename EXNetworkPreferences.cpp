@@ -240,15 +240,9 @@ void EXNetworkPreferences::dump(Print* stream) {
 		StringFormatter::send(stream, F("<* ETHERNET_PINS %s *>\n"), ETHERNET_PNAME);
 	#endif
 	#if defined(ETHERNET_CS_PIN)
-  #if defined(ARDUINO_ARCH_ESP32)
 		StringFormatter::send(stream,
 			F("<* SPI Pins: CS = %d, SCK = %d, MISO = %d, MOSI = %d, RST = %d *>\n"),
 			ETHERNET_CS_PIN, ETHERNET_SCK_PIN, ETHERNET_MISO_PIN, ETHERNET_MOSI_PIN, ETHERNET_RST_PIN);
-  #else
-		StringFormatter::send(stream,
-			F("<* SPI Pins: CS = %d, SCK = %d, MISO = %d, MOSI = %d, RST = NRST *>\n"),
-			ETHERNET_CS_PIN, ETHERNET_SCK_PIN, ETHERNET_MISO_PIN, ETHERNET_MOSI_PIN);
-  #endif
   #endif
   #endif
 	StringFormatter::send(stream,

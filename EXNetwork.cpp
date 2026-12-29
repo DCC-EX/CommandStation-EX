@@ -145,8 +145,12 @@ void EXNetwork::restartNetworkServices() {
        txStarted, throttleStarted, nodeStarted);
 
   _SHIM_::networkRestored();
-#if defined(ETHERNET_CS_PIN) && !defined(ARDUINO_ARCH_ESP32)
+#if defined(ETHERNET_CS_PIN)
+#ifdef ARDUINO_ARCH_ESP32
+  if (exNetworkUsingEthernet && EthernetInterface::serversNeedRestart()) {
+#else
   if (EthernetInterface::serversNeedRestart()) {
+#endif
     _SHIM_::startServers(throttleServer, webServer);
   }
 #endif

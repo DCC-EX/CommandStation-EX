@@ -99,7 +99,11 @@ class EthernetInterface {
   static void setupMDNS();
   static void addService(const char *name, const char *proto, uint16_t port);
   static void addServiceTxt(const char *name, const char *proto, const char *key, const char *value);
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(ARDUINO_ARCH_STM32) && !defined(ETHERNET_CS_PIN)
+  static bool takeLinkLost() { return false; }
+  static bool takeLinkRestored() { return false; }
+  static void restartMDNS() {}
+#else
   static bool takeLinkLost();
   static bool takeLinkRestored();
   static void restartMDNS();
@@ -116,8 +120,6 @@ class EthernetInterface {
   static void stopUDPTx();
   static bool transmitUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len);
 #if defined(ARDUINO_ARCH_STM32)
-  static bool takeLinkLost() { return false; }
-  static bool takeLinkRestored() { return false; }
   static void networkRestored() {}
   static void startNetworkServices() {}
   static void loopNetworkServices() {}
@@ -146,9 +148,9 @@ class EthernetInterface {
     (void)web;
 #endif
   }
-   
+
+  static bool connected;   
  private:
-  static bool connected;
   static bool receiveUDPPacket();
     
 };
