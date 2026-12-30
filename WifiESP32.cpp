@@ -26,6 +26,7 @@
 #include "ESPmDNS.h"
 #include "esp_wifi.h"
 #include "WifiESP32.h"
+#include "EthernetOTA.h"
 #include "DIAG.h"
 #include "EXNetworkPreferences.h"
 #include "AsyncUDP.h"
@@ -123,6 +124,7 @@ void WifiESP::teardown() {
   mdns_service_remove_all();
   mdns_free();
   // stop WiFi
+  EthernetOTA.end();
   WiFi.disconnect(true);
   wifiUp = false;
 }
@@ -151,6 +153,8 @@ bool WifiESP::setup() {
 void WifiESP::setupMDNS() {
   if (!MDNS.begin(EXNetworkPreferences::getHostName())) {
     DIAG(F("Wifi setup failed to start mDNS"));
+  } else {
+    EthernetOTA.begin<WifiESP>();
   }
 }
 
@@ -340,7 +344,8 @@ bool WifiESP::ConnectAP(const char * SSid, const char * password,  byte channel)
 }
 
 void WifiESP::loop() {
-  
+  if (wifiUp) EthernetOTA.loop();
+
   auto wlStatus=WiFi.status();
 
   if (!APmode && wlStatus != WL_CONNECTED) { // in STA mode but not connected any more

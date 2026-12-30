@@ -26,12 +26,14 @@
   #include <WiFiUdp.h>
   typedef WiFiClient EXNetworkClient;
   typedef WiFiServer EXNetworkServer;
+  typedef WiFiUDP EXNetworkUDP;
   typedef WiFiUDP EXNetworkUDPTx;
   #define _SHIM_ WifiESP
   #else 
   #include "EthernetInterface.h"
   typedef EthernetClient EXNetworkClient;
   typedef EthernetServer EXNetworkServer;
+  typedef EthernetUDP EXNetworkUDP;
   typedef EthernetUDP  EXNetworkUDPTx;
   #define _SHIM_ EthernetInterface
   #endif
