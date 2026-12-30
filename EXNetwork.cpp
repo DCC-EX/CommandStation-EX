@@ -47,6 +47,7 @@ constexpr uint16_t UDP_RESPONSE_MAX = 1472; // max outbound payload (Ethernet MT
 static RingStream *outboundRing = new RingStream(10240);
 
 static std::vector<IPAddress> udpDiscoveryClients;
+static bool udpQueueReady = false;
 
 static void rememberUdpDiscoveryClient(const IPAddress &ip) {
   for (const auto &knownIp : udpDiscoveryClients) {
@@ -62,7 +63,10 @@ public:
     client = c;
     inUse = true;
   }
-
+  void close() {
+    if (inUse) client.stop();
+    inUse = false;
+  }
   bool active(byte clientId) {
     if (!inUse) return false;
     if (!EXNetwork::isUp()) {
@@ -106,6 +110,9 @@ static std::vector<exNetworkClient> throttleClients; // A list to hold all clien
 IPAddress EXNetwork::myipaddress = { 0 , 0 , 0 , 0 };
 
 void EXNetwork::setup() {
+  udpQueueReady = EXNetworkUdp::setup();
+  if (!udpQueueReady) return;
+  EXNetworkUdp::clear();
   _SHIM_::stopUDPListeners();
   udpTx.stop();
 
@@ -214,24 +221,24 @@ EXNetworkClient EXNetwork::acceptWebInput() {
 
 
 // called once per loop to process one pending UDP input or output packet.
-void EXNetwork::processOneUdpPacket() {
+bool EXNetwork::processOneUdpPacket() {
   EXNetworkUdpPacket *packet = EXNetworkUdp::getPendingPacket();
-  if (!packet) return;
+  if (!packet) return false;
 
   if (!packet->incoming) {
       udpTx.beginPacket(packet->remoteIP, packet->port) && udpTx.write(packet->data, packet->length) && udpTx.endPacket();
      if (Diag::NODE && packet->port==NODE_PORT)
          DIAG(F("Node out: %s"), packet->data);
-     return;
+     return true;
   }
 
   // handle incoming packets from other devices only
-  if (packet->remoteIP == myipaddress) return;
+  if (packet->remoteIP == myipaddress) return true;
 
   // Pass node traffic to NodeManager
   if ( packet->port == NODE_PORT) {
     NodeManager::parse(packet->data);
-    return;
+    return true;
   }
  
   // detect UDP throttles that can't listen to the UDP broadcast and remember them for unicast responses
@@ -246,11 +253,15 @@ void EXNetwork::processOneUdpPacket() {
     sendUDP(packet->remoteIP, IP_PORT,
             (const byte *)response.getString(), response.getLength());
   }
+  return true;
 }
 
 void EXNetwork::loop() {
   _SHIM_::loop(); // Wi-Fi/Ethernet continuous support.
   if (!isUp()) return;
+  
+  const unsigned long dropped = EXNetworkUdp::takeDroppedCount();
+  if (dropped) DIAG(F("UDP queue dropped %L packets"), dropped);
   
   // Track new socket clients. 
   // STM32: .available() returns any client with data waiting.
@@ -297,9 +308,13 @@ void EXNetwork::loop() {
       }
     }
   }
-  // process just one input or output udp packet per loop()
-  EXNetwork::processOneUdpPacket();
 
+  // Drain up to 8 queued UDP packets per loop so multi-node bursts don't pile up in RAM
+  for (uint8_t udpBurst = 0; udpBurst < 8; ++udpBurst) {
+    if (!EXNetwork::processOneUdpPacket()) break;
+  }
+
+  // Process outbound WiThrottle / WebSocket ring buffer
   WiThrottle::loop(outboundRing); // withrottle may need to broadcast changes 
 
   // Send the next queued outbound message.
@@ -341,15 +356,24 @@ void EXNetwork::loop() {
 }
 
 void EXNetwork::teardown() {
-  // Stop all locos. This broadcasts speed 1 (estop) and sets all reminders to speed 1.
-  DCC::setThrottle(0, 1, 1);
+  if (udpQueueReady) {
+    EXNetworkUdp::clear();
+  }
+
+  // Stop all locos.
+  DCC::estopAll();
 
   _SHIM_::stopUDPListeners();
   udpTx.stop();
 
+  if (udpQueueReady) EXNetworkUdp::clear();
+  udpDiscoveryClients.clear();
+
   // Terminate all client connections.
   while (!throttleClients.empty()) {
+  	
     // pop_back() invokes the destructor, which stops the underlying TCP connection.
+    throttleClients.back().close();
     throttleClients.pop_back();
   }
 
@@ -362,6 +386,6 @@ void EXNetwork::teardown() {
 }
 
 bool EXNetwork::sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len) {
-  if (isUp()) EXNetworkUdp::addPacket(false, ip, port, (uint8_t*)data, len);
-  return isUp();
+  if (!isUp() || !udpQueueReady) return false;
+  return EXNetworkUdp::addPacket(false, ip, port, data, len);
 }

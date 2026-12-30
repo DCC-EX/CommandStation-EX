@@ -1,87 +1,148 @@
+#include "EXNetwork.h"
+
+#ifdef HAS_EXNETWORK
 #include "EXNetworkUdp.h"
 #include "DIAG.h"
 
-#if __has_include(<freertos/semphr.h>)
-    #include <freertos/semphr.h>
-    SemaphoreHandle_t udpMutex = xSemaphoreCreateMutex();
-    class UdpQueueLock {
-    public:
-        UdpQueueLock() { xSemaphoreTake(udpMutex, portMAX_DELAY); }
-        ~UdpQueueLock() { xSemaphoreGive(udpMutex); }
-    };
+#ifdef ARDUINO_ARCH_ESP32
+#include <freertos/semphr.h>
+static SemaphoreHandle_t udpMutex = nullptr;
+class UdpQueueLock {
+public:
+  UdpQueueLock() { if (udpMutex) xSemaphoreTake(udpMutex, portMAX_DELAY); }
+  ~UdpQueueLock() { if (udpMutex) xSemaphoreGive(udpMutex); }
+};
 #else
- #warning "FreeRTOS semaphores not available, UDP queue will not be thread-safe"
-  // STM32 or other platforms without FreeRTOS mutexes
-  class UdpQueueLock {
-  public:
-    UdpQueueLock() {}
-    ~UdpQueueLock() {}
-  };
+class UdpQueueLock {
+public:
+  UdpQueueLock() {}
+};
 #endif
 
-EXNetworkUdpPacket * EXNetworkUdp::firstPendingPacket = nullptr;
-EXNetworkUdpPacket * EXNetworkUdp::firstRecycledPacket = nullptr;
-EXNetworkUdpPacket * EXNetworkUdp::currentlyProcessingPacket = nullptr;
-int16_t EXNetworkUdp::udpQueueLength = 0;
+namespace {
+constexpr size_t UDP_BATCH_MAX_SIZE = 1460;
+#ifdef ARDUINO_ARCH_ESP32
+constexpr size_t UDP_RECYCLE_KEEP_IDLE = 16;
+#else
+constexpr size_t UDP_RECYCLE_KEEP_IDLE = 4;
+#endif
 
-void EXNetworkUdp::addPacket(bool incoming,const IPAddress ip, uint16_t port, const unsigned char * data, int16_t length) {
-  if (!data || length > EXNETWORK_UDP_MAX_SIZE) {
-    DIAG(F("Invalid UDP packet length %d"), (int)length);
-    return;
-  }
-  UdpQueueLock lock; // unlocks when goes out of scope
 
-  // search pending packets for a matching port, ipaddress and incoming flag
-  EXNetworkUdpPacket * lastPacket = nullptr;
-  for (auto p = firstPendingPacket; p != nullptr; p = p->next) {
-    lastPacket = p;
-    if (port == p->port && 
-        ip == p->remoteIP && 
-        incoming == p->incoming) 
-        if ((length+p->length) < EXNETWORK_UDP_MAX_SIZE) {
-          // yes we can append this packet to an existing one       
-          memcpy(&p->data[p->length], data, length);
-          p->length += length;
-          p->data[p->length] = 0; // null-terminate for safety
-          return; // packet appended, no chain change
-        }
-    }
+struct PooledUdpPacket {
+  EXNetworkUdpPacket packet;
+  PooledUdpPacket *next;
+};
 
-// Allocate a new packet, either from the recycled list or by creating a new one
-    auto newpacket = firstRecycledPacket;
-    if (newpacket) firstRecycledPacket = newpacket->next;
-    else {
-      newpacket = new EXNetworkUdpPacket;
-      udpQueueLength++;
-      DIAG("UDP Queue length=%d", udpQueueLength);
-    }
-    newpacket->next = nullptr;
-    newpacket->length = length;
-    newpacket->incoming = incoming;
-    newpacket->remoteIP = ip;
-    newpacket->port = port;
-    memcpy(newpacket->data, data, length);
-    newpacket->data[newpacket->length] = 0; // null-terminate for safety
-    // chain to end of queue
-    if (lastPacket) lastPacket->next = newpacket;
-    else firstPendingPacket = newpacket;
+PooledUdpPacket *firstPending = nullptr;
+PooledUdpPacket *lastPending = nullptr;
+PooledUdpPacket *firstRecycled = nullptr;
+PooledUdpPacket *currentlyProcessing = nullptr;
+size_t allocatedCount = 0;
+size_t recycledCount = 0;
+unsigned long dropped = 0;
 }
 
+bool EXNetworkUdp::setup() {
+#ifdef ARDUINO_ARCH_ESP32
+  if (!udpMutex) udpMutex = xSemaphoreCreateMutex();
+  if (!udpMutex) {
+    DIAG(F("UDP queue mutex allocation failed"));
+    return false;
+  }
+#endif
+  return true;
+}
 
-EXNetworkUdpPacket* EXNetworkUdp::getPendingPacket() {
+bool EXNetworkUdp::addPacket(bool incoming, const IPAddress &ip, uint16_t port,
+                             const unsigned char *data, size_t length) {
+  if (!data || !length || length > EXNETWORK_UDP_MAX_SIZE) return false;
+
   UdpQueueLock lock;
-  // recycle previous current packet if any
-  if (currentlyProcessingPacket) {
-    currentlyProcessingPacket->next = firstRecycledPacket;
-    firstRecycledPacket = currentlyProcessingPacket;
-    currentlyProcessingPacket = nullptr;
+
+  // Outbound packets merge into the tail packet only if destination matches and fits in MTU.
+  // Inbound packets never merge so datagram boundaries and FIFO order are strictly preserved.
+  if (!incoming && lastPending && !lastPending->packet.incoming &&
+      lastPending->packet.remoteIP == ip && lastPending->packet.port == port &&
+      lastPending->packet.length + length <= UDP_BATCH_MAX_SIZE) {
+    memcpy(lastPending->packet.data + lastPending->packet.length, data, length);
+    lastPending->packet.length += length;
+    lastPending->packet.data[lastPending->packet.length] = 0;
+    return true;
   }
 
-  // get the first pending packet
-  auto p = firstPendingPacket;
-  if (p) {
-    currentlyProcessingPacket = p;
-    firstPendingPacket = p->next;
+  PooledUdpPacket *node = firstRecycled;
+  if (node) {
+    firstRecycled = node->next;
+    --recycledCount;
+  } else {
+    node = new PooledUdpPacket;
+    if (!node) {
+      ++dropped;
+      return false;
+    }
+    ++allocatedCount;
+    DIAG(F("UDP Queue allocated=%u"), (unsigned int)allocatedCount);
   }
-    return p;
+
+  node->next = nullptr;
+  node->packet.length = length;
+  node->packet.incoming = incoming;
+  node->packet.remoteIP = ip;
+  node->packet.port = port;
+  memcpy(node->packet.data, data, length);
+  node->packet.data[length] = 0;
+
+  if (lastPending) {
+    lastPending->next = node;
+  } else {
+    firstPending = node;
+  }
+  lastPending = node;
+  return true;
 }
+
+void EXNetworkUdp::clear() {
+  UdpQueueLock lock;
+  while (firstPending) {
+    PooledUdpPacket *node = firstPending;
+    firstPending = node->next;
+    node->next = firstRecycled;
+    firstRecycled = node;
+    ++recycledCount;
+  }
+  lastPending = nullptr;
+}
+
+unsigned long EXNetworkUdp::takeDroppedCount() {
+  UdpQueueLock lock;
+  unsigned long result = dropped;
+  dropped = 0;
+  return result;
+}
+
+EXNetworkUdpPacket *EXNetworkUdp::getPendingPacket() {
+  UdpQueueLock lock;
+
+  // Recycle the previous packet (or trim excess recycled buffers when queue is idle)
+  if (currentlyProcessing) {
+    if (!firstPending && recycledCount >= UDP_RECYCLE_KEEP_IDLE) {
+      delete currentlyProcessing;
+      --allocatedCount;
+    } else {
+      currentlyProcessing->next = firstRecycled;
+      firstRecycled = currentlyProcessing;
+      ++recycledCount;
+    }
+    currentlyProcessing = nullptr;
+  }
+
+  if (!firstPending) return nullptr;
+
+  currentlyProcessing = firstPending;
+  firstPending = firstPending->next;
+  if (!firstPending) lastPending = nullptr;
+  currentlyProcessing->next = nullptr;
+
+  return &currentlyProcessing->packet;
+}
+#endif

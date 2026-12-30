@@ -50,7 +50,7 @@ public:
   static IPAddress getMyIPAddress();
 private:
   static bool sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len);
-  static void processOneUdpPacket();
+  static bool processOneUdpPacket();
   static IPAddress myipaddress;
 };
 
