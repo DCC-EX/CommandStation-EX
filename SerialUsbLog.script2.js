@@ -117,6 +117,8 @@ function OLED(screenNum, row, text) {
   // Sync all screen widths to match the widest one
   syncOLEDWidths();
   screen.frame.style.display = sortedRows.length > 0 ? 'block' : 'none';
+  positionOLEDscreens();
+  requestAnimationFrame(positionOLEDscreens);
 }
 
 function formatLogChunkWithWallClock(text, nowMsHeader, fetchEpochMs) {
