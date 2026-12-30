@@ -19,6 +19,8 @@
  */
 #ifndef EXNetwork_h
 #define EXNetwork_h
+
+#define HAS_EXNETWORK
 #ifdef ARDUINO_ARCH_ESP32
   #include "WifiESP32.h"
   #include <WiFiUdp.h>

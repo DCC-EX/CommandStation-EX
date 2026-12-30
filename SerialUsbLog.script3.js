@@ -246,6 +246,8 @@ function saveConfigPanel() {
 
 window.addConfig = function(label, path) {
   addConfigMenuItem(label, function() {
+    const wasPaused = paused;
+    paused = true;
     window.setConfigPanel(label, '<div style="color:#666;">Loading…</div>');
 
     refreshNvsValues()
@@ -267,6 +269,9 @@ window.addConfig = function(label, path) {
           '<div style="color:#a00;">Failed to load config: ' + err.message + '</div>'
         );
         console.error(err);
+      })
+      .finally(function() {
+        paused = wasPaused;
       });
   });
 };
