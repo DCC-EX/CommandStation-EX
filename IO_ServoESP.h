@@ -19,7 +19,50 @@
  *  You should have received a copy of the GNU General Public License
  *  along with CommandStation.  If not, see <https://www.gnu.org/licenses/>.
  */
+/*
 
+  This driver should be reworked so that it does fit into the rest of the CS
+  
+  * Despite the name, the HI and LOW speed ledc channels do not have different max speeds.
+  * Two channels (0,1), (2,3) .... (14,15) share a timer
+  * The lowest 8 channels / 4 timers are mapped to HI
+  * newer ESP32 like the S3 don't have the feature of HW fading and glitch free frequency
+    change (that's what is called "HI") any more
+
+  The DC PWM code take #tracks timers from top. For an ESP32 with max
+  4 tracks that are the 4 timers / 8 channels (8,9)(10,11)(12,13)(14,15).
+
+  The inrush current throttle takes timer/chanel (0,1)
+  
+  If we take ledc channels (2,3)(4,5)(6,7) for servos, we can set
+  these 3 timers to the same frequency and run 6 servos from those
+  timers. As each servo has a timer, these do not need to be
+  enabled/disabled but can run all the time without CPU intervention.
+  As these channels have HW fading slow servo movement without CPU
+  intervention might be possible.
+
+  * The HAL statement according to
+
+  `The first number is the first virtual pin (VPIN), the second is the
+  number of servos, and then the list of ESP32 GPIO pins in order`
+
+  Does not make sense. Why would I need a VPIN for a pin that already
+  exists on the device? So instead of:
+
+  HAL(ServoESP, 100, 2, 13, 23)
+
+  I suggest to just `HAL(ServoESP, pin) where the number is the pin
+  which is the VPIN as well` Like this:
+
+  HAL(ServoESP, 13)
+  HAL(ServoESP, 23)
+  ...
+
+  For max 6 servos that is not a heavy burden and as the pins need to
+  be listed individually anyway no gain to use VPINS to decribe pins.
+  If one does not like the numbers, use ALIAS for Servo1, Servo2...
+ 
+ */
 /**
  * @brief Driver for handling hobby servos (eg. SG90) directly via ESP32 GPIO pins using LEDC PWM.
  *
