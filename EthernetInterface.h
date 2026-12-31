@@ -29,9 +29,17 @@
 
 #ifndef EthernetInterface_h
 #define EthernetInterface_h
-#if defined (ARDUINO_ARCH_STM32)
+
 #include "defines.h"
 #include <Arduino.h>
+
+#if defined(ETHERNET_CS_PIN) || (defined(ARDUINO_ARCH_STM32) && __has_include("STM32Ethernet.h"))
+#define HAS_ETHERNET
+#endif
+
+#ifdef HAS_ETHERNET
+#if defined (ARDUINO_ARCH_STM32)
+
 
 #if __has_include ( "STM32Ethernet.h")
   // Nucleo devices with builtin ethernet
@@ -40,9 +48,6 @@
   #include <STM32Ethernet.h>
   #include <lwip/netif.h>
 #else
-  //Nucleo devices with external ethernet module
-  // Refer to platformio.ini library configs
-  #define ETHERNET_CS_PIN 10
   #include <Ethernet.h>
 #endif
 
@@ -72,4 +77,5 @@ class EthernetInterface {
     
 };
 #endif // ETHERNET_ON
+#endif
 #endif

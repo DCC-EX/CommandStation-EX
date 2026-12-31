@@ -20,8 +20,10 @@
 #ifndef EXNetwork_h
 #define EXNetwork_h
 
-#define HAS_EXNETWORK
+#include <IPAddress.h>
+
 #ifdef ARDUINO_ARCH_ESP32
+#define HAS_EXNETWORK
   #include "WifiESP32.h"
   #include <WiFiUdp.h>
   typedef WiFiClient EXNetworkClient;
@@ -29,15 +31,19 @@
   typedef WiFiUDP EXNetworkUDP;
   typedef WiFiUDP EXNetworkUDPTx;
   #define _SHIM_ WifiESP
-  #else 
+  #else
   #include "EthernetInterface.h"
+#ifdef HAS_ETHERNET
+#define HAS_EXNETWORK
   typedef EthernetClient EXNetworkClient;
   typedef EthernetServer EXNetworkServer;
   typedef EthernetUDP EXNetworkUDP;
   typedef EthernetUDP  EXNetworkUDPTx;
   #define _SHIM_ EthernetInterface
+#endif
   #endif
 
+#ifdef HAS_EXNETWORK
 class EXNetwork {
 public:
   static void setup();
@@ -53,5 +59,17 @@ private:
   static bool processOneUdpPacket();
   static IPAddress myipaddress;
 };
+#else
+class EXNetwork {
+public:
+  static void setup() {}
+  static void teardown() {}
+  static void loop() {}
+  static bool isUp() { return false; }
+  static void udpMulticast(const char *) {}
+  static void udpNodeMulticast(const char *) {}
+	static IPAddress getMyIPAddress() { return IPAddress(0, 0, 0, 0); }
+ };
+#endif
 
 #endif

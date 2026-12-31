@@ -28,6 +28,7 @@
 #include "defines.h" 
 #include "EXNetwork.h"
 #include "EthernetInterface.h"
+#ifdef HAS_ETHERNET
 #include "EXNetworkPreferences.h"
 
 extern "C" struct netif gnetif;
@@ -173,11 +174,15 @@ IPAddress EthernetInterface::getIPAddress() {
 }
 
 void EthernetInterface::loop()  {
+#ifndef ETHERNET_CS_PIN
   Ethernet.schedule();
+#endif
   static bool downWarn = false;
   static uint32_t tOff = 0, tOn = 0; uint32_t ms = millis();
   if (!connected) {
+#ifndef ETHERNET_CS_PIN
     Ethernet.schedule();
+#endif
     if (Ethernet.linkStatus() == LinkON && Ethernet.localIP() != IPAddress(0,0,0,0)) {
       ETH->MACFFR |= (1UL << 4);
       connected = true;
@@ -189,25 +194,30 @@ void EthernetInterface::loop()  {
   }
   if (Ethernet.linkStatus() == LinkOFF) {
     tOn = 0;
-    if (!downWarn && (!tOff ? (tOff = ms, false) : (ms - tOff >= 500))) downWarn = true;
-    DIAG(F("Ethernet link OFF"));
+    if (!tOff) tOff = ms;
+    if (!downWarn && (ms - tOff >= 500)) {
+      downWarn = true;
+      DIAG(F("Ethernet link OFF"));
+    }
     return;
   }
   tOff = 0;
-  if (downWarn && (!tOn ? (tOn = ms, true) : (ms - tOn < 1000))) {
-    DIAG(F("Ethernet link RESTORED"));
-    return;
-  }
   if (downWarn) {
+    if (!tOn) tOn = ms;
+    if (ms - tOn < 1000) return;
     downWarn = false;
     tOn = 0;
+    DIAG(F("Ethernet link RESTORED"));
     udpMdns.stop();
     EXNetwork::setup();
     setupMDNS();
   }
+#ifndef ETHERNET_CS_PIN
   Ethernet.schedule();
+#endif
   mdns.run();
   receiveUDPPacket();
 }
 
+#endif
 #endif

@@ -26,6 +26,7 @@
 #include "EthernetInterface.h"
 
 #include "EXmDNS.h"
+#ifdef HAS_ETHERNET
 
 // fixed values for mDNS
 static IPAddress mdnsMulticastIPAddr = IPAddress(224, 0, 0, 251);
@@ -435,4 +436,5 @@ void MDNS::run() {
     sendServiceAnnounce(_services[s]);
   }
 }
+#endif // HAS_ETHERNET 
 #endif // ARDUINO_ARCH_STM32

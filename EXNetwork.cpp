@@ -18,6 +18,7 @@
  *  along with CommandStation.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "EXNetwork.h"
+#ifdef HAS_EXNETWORK
 #include "DIAG.h"
 #include "CommandDistributor.h"
 #include "NodeManager.h"
@@ -389,3 +390,5 @@ bool EXNetwork::sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data,
   if (!isUp() || !udpQueueReady) return false;
   return EXNetworkUdp::addPacket(false, ip, port, data, len);
 }
+
+#endif
