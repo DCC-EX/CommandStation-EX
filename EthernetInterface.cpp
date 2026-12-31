@@ -26,6 +26,7 @@
  */
 #ifdef ARDUINO_ARCH_STM32
 #include "defines.h" 
+#include "EXNetwork.h"
 #include "EthernetInterface.h"
 #include "EXNetworkPreferences.h"
 
@@ -73,14 +74,14 @@ bool EthernetInterface::receiveUDPPacket() {
       int packetSize = listener.udp.available();
       if (packetSize <= 2) {
         listener.udp.flush();
-				continue;
-			 }
+        continue;
+       }
       byte packetBuffer[EXNETWORK_UDP_MAX_SIZE+1]; 
       int length = listener.udp.read(packetBuffer, EXNETWORK_UDP_MAX_SIZE);
       if (length < packetSize) {
-				listener.udp.flush();
-				continue;
-		  }
+        listener.udp.flush();
+        continue;
+      }
       // ignore packets from own broadcast or multicast send
       if (listener.udp.remoteIP() == Ethernet.localIP() ) continue; 
       
@@ -98,13 +99,22 @@ bool EthernetInterface::isUp() {
   return connected;
 }
 
+void EthernetInterface::teardown() {
+  connected = false;
+  udpMdns.stop();
+  stopUDPListeners();
+}
+
 bool EthernetInterface::setup() 
 {
+  if (connected && Ethernet.linkStatus() == LinkON && Ethernet.localIP() != IPAddress(0, 0, 0, 0)) return true;
   connected=false;
   DIAG(F("Ethernet starting (with mDNS). Please be patient, especially if no cable is connected!"));
     
     byte mac[6];
     DCCTimer::getSimulatedMacAddress(mac);
+    DIAG(F("Generated MAC Address: %02X:%02X:%02X:%02X:%02X:%02X"),
+           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
   
   #ifdef ETHERNET_CS_PIN
     Ethernet.init(ETHERNET_CS_PIN);
@@ -114,9 +124,8 @@ bool EthernetInterface::setup()
     static IPAddress myIP(IP_ADDRESS);
     Ethernet.begin(mac,myIP);
   #else
-    if (Ethernet.begin(mac)==0) {
-      LCD(4,F("IP: No DHCP"));
-      return false;
+    if (Ethernet.begin(mac, 10000) == 0) {
+      return true;
     }
   #endif
 
@@ -163,40 +172,42 @@ IPAddress EthernetInterface::getIPAddress() {
   return connected ? Ethernet.localIP(): IPAddress(0,0,0,0);
 }
 
-void EthernetInterface::loop()
-{
-    if (!connected) return;
-      
-    static bool warnedAboutLink=false;
-    if (Ethernet.linkStatus() == LinkOFF){
-        if (warnedAboutLink) return;
-        DIAG(F("Ethernet link OFF"));
-        warnedAboutLink=true;
-        return;
+void EthernetInterface::loop()  {
+  Ethernet.schedule();
+  static bool downWarn = false;
+  static uint32_t tOff = 0, tOn = 0; uint32_t ms = millis();
+  if (!connected) {
+    Ethernet.schedule();
+    if (Ethernet.linkStatus() == LinkON && Ethernet.localIP() != IPAddress(0,0,0,0)) {
+      ETH->MACFFR |= (1UL << 4);
+      connected = true;
+      setupMDNS();
+      EXNetwork::setup();
+      LCD(7, F("IP: %s"), Ethernet.localIP().toString().c_str());
     }
-    
-    // link status must be ok here 
-    if (warnedAboutLink) {
-      DIAG(F("Ethernet link RESTORED"));
-      warnedAboutLink=false;
-    } 
-    
-    // Always do this because we don't want traffic to intefere with being found!
-    mdns.run();
-    
-    switch (Ethernet.maintain()) {
-    case 1:
-        DIAG(F("Ethernet Error: renewed fail"));
-        connected=false;
-        return;
-    case 3:
-        DIAG(F("Ethernet Error: rebind fail"));
-        connected=false;
-        return;
-    default:
-        receiveUDPPacket();
-        break;
-    }   
+    return;
+  }
+  if (Ethernet.linkStatus() == LinkOFF) {
+    tOn = 0;
+    if (!downWarn && (!tOff ? (tOff = ms, false) : (ms - tOff >= 500))) downWarn = true;
+    DIAG(F("Ethernet link OFF"));
+    return;
+  }
+  tOff = 0;
+  if (downWarn && (!tOn ? (tOn = ms, true) : (ms - tOn < 1000))) {
+    DIAG(F("Ethernet link RESTORED"));
+    return;
+  }
+  if (downWarn) {
+    downWarn = false;
+    tOn = 0;
+    udpMdns.stop();
+    EXNetwork::setup();
+    setupMDNS();
+  }
+  Ethernet.schedule();
+  mdns.run();
+  receiveUDPPacket();
 }
 
 #endif
