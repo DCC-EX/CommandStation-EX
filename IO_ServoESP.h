@@ -41,6 +41,12 @@
   As these channels have HW fading slow servo movement without CPU
   intervention might be possible.
 
+  //// 01 Jan 2027
+  first default ledc channel moved to 2.
+  This can be overridden by -DFIRSTLEDC_CHANNEL=x in myPlatformio.ini env.
+
+
+
   * The HAL statement according to
 
   `The first number is the first virtual pin (VPIN), the second is the
@@ -97,7 +103,7 @@
  * @endcode
  *
  * The driver supports up to four servos by default (`MAXSERVOS`); builds may override that limit. 
- * Each servo uses one VPIN and one distinct GPIO. The default LEDC channel range starts at channel 8. 
+ * Each servo uses one VPIN and one distinct GPIO. The default LEDC channel range starts at channel 2. 
  * An optional fourth argument to the initializer-list form can set the first LEDC channel; leave it 
  * at its default unless you have checked that it does not conflict with other LEDC users.
  * 
@@ -107,13 +113,22 @@
  *
  * ## Available output GPIOs
  * The driver validates GPIOs against this exact list:
+ * For ESP32-WROOM
  * **GPIO 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33**
+ * For ESP32-C3
+ * **GPIO 0, 1, 3, 10
  *
  * Only these pins can be selected, even if another pin on a particular ESP32 board is capable of 
  * digital output. Check your board's pinout and any board peripherals before wiring a servo; 
  * some listed GPIOs may be used by other hardware on a specific board.
  * For example gpio21 and 22 are the usual i2c pins for a ESP32-Wroom.
  *
+ * ## Compiler overrides
+ * Maximum number of servos that can be declared
+ * -D MAXSERVOS=6
+ * Default ledc channel
+ * -D FIRSTLEDC_CHANNEL=2
+ * 
  * @note
  * The GPIO supplies the PWM signal only; power the servo from a suitable external supply, 
  * and connect the supply ground to ESP32 ground. Do not power the servo from an ESP32 GPIO.
@@ -126,11 +141,9 @@
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(DCCEX_NODE)
 
-#if !defined(MOTOR_SHIELD_TYPE)
+#if !defined(MOTOR_SHIELD_TYPE) && !defined(MOTOR_SHIELD_OVERRIDE)
 
-#ifndef MAXSERVOS
-#define MAXSERVOS 4
-#endif
+#warning "IO_ServoESP compiling without motor shield"
 
 
 #include "IODevice.h"
@@ -146,9 +159,18 @@
 #endif
 #endif
 
+#ifndef MAXSERVOS
+#define MAXSERVOS 4
+#endif
+
+#ifndef FIRSTLEDC_CHANNEL
+#define FIRSTLEDC_CHANNEL 2
+#endif
+
 #ifndef SERVO_PWM_FREQUENCY
 #define SERVO_PWM_FREQUENCY 50
 #endif
+
 #ifndef SERVO_PWM_RESOLUTION
 #define SERVO_PWM_RESOLUTION 16
 #endif
@@ -180,7 +202,7 @@ public:
     if (nPins < 1 || nPins > MaxServos) return;
     uint8_t gpioPins[MaxServos];
     for (int pin = 0; pin < nPins; pin++) gpioPins[pin] = firstGpioPin + pin;
-    const uint8_t firstLedcChannel = 8;
+    const uint8_t firstLedcChannel = FIRSTLEDC_CHANNEL;
     createWithPins(firstVpin, nPins, gpioPins, firstLedcChannel);
   }
 
@@ -202,7 +224,7 @@ public:
       gpioPins[pin] = (uint8_t)va_arg(pinArguments, int);
     va_end(pinArguments);
 
-    const uint8_t firstLedcChannel = 8;
+    const uint8_t firstLedcChannel = FIRSTLEDC_CHANNEL;
     createWithPins(firstVpin, nPins, gpioPins, firstLedcChannel);
   }
 
@@ -220,7 +242,7 @@ public:
  **/
 
 
-  static void create(VPIN firstVpin, int nPins, std::initializer_list<uint8_t> gpioPins, uint8_t firstLedcChannel = 8) {
+  static void create(VPIN firstVpin, int nPins, std::initializer_list<uint8_t> gpioPins, uint8_t firstLedcChannel = FIRSTLEDC_CHANNEL) {
     if (gpioPins.size() != nPins) {
       DIAG(F("ServoESP GPIO count %u does not match VPIN count %d"),
            (unsigned)gpioPins.size(), nPins);
@@ -372,12 +394,13 @@ private:
     switch (gpioPin) {
 #ifdef ARDUINO_ESP32C3_DEV
       case 0: case 1: case 3: case 10:
-#else
+        return true;
+#elif defined ARDUINO_ESP32_DEV
       case 13: case 14: case 16: case 17: case 18: case 19:
       case 21: case 22: case 23: case 25: case 26: case 27:
       case 32: case 33:
-#endif
         return true;
+#endif
       default:
         return false;
     }
