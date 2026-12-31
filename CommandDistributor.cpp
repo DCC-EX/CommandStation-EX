@@ -33,6 +33,9 @@
 #include "StringFormatter.h"
 #include "Websockets.h"
 #include "LocoSlot.h"
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+#include "Z21Throttle.h"
+#endif
 
 // variables to hold clock time
 int16_t lastclocktime;
@@ -173,10 +176,16 @@ void CommandDistributor::broadcastToClients(clientType type) {
 
 // Public broadcast functions below 
 void  CommandDistributor::broadcastSensor(int16_t id, bool on ) {
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  Z21Throttle::broadcastSensor(id, on);
+#endif
   broadcastReply(COMMAND_TYPE, F("<%c %d>\n"), on?'Q':'q', id);
 }
 
 void  CommandDistributor::broadcastTurnout(int16_t id, bool isClosed ) {
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  Z21Throttle::broadcastTurnout(id, isClosed);
+#endif
   // For DCC++ classic compatibility, state reported to JMRI is 1 for thrown and 0 for closed;
   // The string below contains serial and Withrottle protocols which should
   // be safe for both types.
@@ -195,6 +204,9 @@ void  CommandDistributor::broadcastClockTime(int16_t time, int8_t rate) {
   // The CS broadcast is of the form "<jC mmmm nn" where mmmm is time minutes and dd speed
   // The string below contains serial and Withrottle protocols which should
   // be safe for both types.
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  Z21Throttle::broadcastFastClock(time, rate);
+#endif
   broadcastReply(COMMAND_TYPE, F("<jC %d %d>\n"),time, rate);
 #ifdef CD_HANDLE_RING
   broadcastReply(WITHROTTLE_TYPE, F("PFT%l<;>%d\n"), (int32_t)time*60, rate);
@@ -229,6 +241,9 @@ int16_t CommandDistributor::retClockTime() {
 }
 
 void  CommandDistributor::broadcastLoco(LocoSlot *  sp) {
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  if (sp) Z21Throttle::broadcastLoco(sp->getLoco());
+#endif
   if (!sp) {
     broadcastReply(COMMAND_TYPE,F("<l 0 -1 128 0>\n"));
     return;
@@ -304,6 +319,9 @@ void  CommandDistributor::broadcastForgetLoco(int16_t loco) {
 }
 
 void  CommandDistributor::broadcastPower() {
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  Z21Throttle::broadcastPower();
+#endif
   char pstr[] = "? x";
   byte trackcount=0;
   byte oncount=0;

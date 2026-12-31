@@ -369,3 +369,9 @@ The configuration file for DCC-EX Command Station
 // That is described further above.
 //
 /////////////////////////////////////////////////////////////////////////////////////
+
+// Use DCC-EX with Z21 Throttle via Wifi UDP.
+#define ENABLE_Z21
+// Weichen-Polarität: 1 = Z21/Roco Standard (0=Gerade, 1=Abzweigend), 0 = Invertiert
+#define Z21_TURNOUT_ROCO_POLARITY 1
+/////////////////////////////////////////////////////////////////////////////////////

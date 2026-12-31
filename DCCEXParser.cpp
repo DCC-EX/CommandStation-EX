@@ -125,6 +125,9 @@ Once a new OPCODE is decided upon, update this list.
 #ifdef ARDUINO_ARCH_ESP32
 #include "WifiESP32.h"
 #include "DCCDecoder.h"
+#if WIFI_ON
+#include "Z21Throttle.h"
+#endif
 #endif
 
 // This macro can't be created easily as a portable function because the
@@ -1433,6 +1436,14 @@ bool DCCEXParser::parseD(Print *stream, int16_t params, int16_t p[])
         }
         else if (p[1] == "RESET"_hk)
           IODevice::reset();
+        return true;
+#endif
+
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+    case "Z21"_hk: // <D Z21 ON/OFF>
+        Z21Throttle::DIAGBASE = onOff;
+        Z21Throttle::DIAGDATA = onOff;
+        Z21Throttle::DIAGBROADCAST = onOff;
         return true;
 #endif
 

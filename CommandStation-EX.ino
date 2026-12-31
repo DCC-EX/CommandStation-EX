@@ -48,6 +48,9 @@
  */
 
 #include "DCCEX.h"
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+#include "Z21Throttle.h"
+#endif
 #include "Display_Implementation.h"
 #ifdef ARDUINO_ARCH_ESP32
 #include "Sniffer.h"
@@ -126,6 +129,9 @@ void setup()
   
   // Responsibility 3: Start the DCC engine.
   DCC::begin();
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  Z21Throttle::begin();
+#endif
 
   // Start RMFT aka EX-RAIL (ignored if no automnation)
   RMFT::begin();
@@ -205,6 +211,9 @@ void loop()
   EthernetInterface::loop();
 #endif
 
+#if defined(ARDUINO_ARCH_ESP32) && WIFI_ON
+  Z21Throttle::loop();
+#endif
   RMFT::loop();  // ignored if no automation
 
   #if defined(LCN_SERIAL)
