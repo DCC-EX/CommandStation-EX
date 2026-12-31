@@ -1,6 +1,7 @@
 /*
  *  © 2023, Paul Antoine, Discord user @ADUBOURG
  *  © 2021, Neil McKechnie. All rights reserved.
+ *  © 2026 Herb Morton
  *  
  *  This file is part of DCC++EX API
  *
@@ -132,6 +133,7 @@ public:
   static void write(VPIN vpin, int value, bool tellNodes=true);
   static void writeRange(VPIN vpin, int value,int count, bool tellNodes=true);
   static bool isSharedWrite(VPIN vpin1,int16_t count);
+  static uint32_t hashSharedVpins(uint32_t hash);
   // write invokes the IODevice instance's _writeAnalogue method (not applicable for digital outputs)
   static void writeAnalogue(VPIN vpin, int value, uint8_t profile=0, uint16_t duration=0, bool tellNodes=true);
   static void writeAnalogueRange(VPIN vpin, int value, uint8_t profile, uint16_t duration, int count, bool tellNodes=true);

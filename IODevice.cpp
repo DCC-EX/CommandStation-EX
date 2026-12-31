@@ -1,6 +1,7 @@
 /*
  *  © 2021 Neil McKechnie
  *  © 2021 Harald Barth
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *  
  *  This file is part of DCC++EX API
@@ -271,6 +272,11 @@ bool IODevice::isSharedWrite(VPIN vpin1, int16_t count) {
   return false;
 }
 #endif
+
+uint32_t IODevice::hashSharedVpins(uint32_t hash) {
+  // SHARED_WRITE_VPINS are declared only on the owning node; global hash covers Turnouts + JMRI Sensors
+  return hash;
+}
 
 // Write value to virtual pin(s).  If multiple devices are allocated the same pin
 //  then only the first one found will be used.

@@ -492,6 +492,39 @@
 //  If display_id is non-zero, it will share the screen with other nodes as display_id.
 ///param optional second parameter for start row offset
 
+#define NODE_SCREEN(id, row...)
+///brief @V6 Displays node hostname and IP address -- display and startRow parameters
+/// define MAX_CHARACTER_ROWS in config.h to display more than 17 rows on OLED
+
+#define NODE_STATUS_VPIN(vpin, count...)
+///brief @V6 Maps node online/offline status to consecutive virtual sensors starting at the specified base VPIN
+/// count is optional, but will limit the number of vpins if more nodes than vpins
+
+#define IFNODE_STATUS_VPIN(vpin, count...)
+///brief @V6 Will test if any of the pins in the NODE_STATUS_VPIN range are set
+
+#define NODE_SYNC_VPIN(vpin, count...)
+///brief @V6 a bitmap vpin is set if there has been a resync, starting at the specified base VPIN
+/// count is optional, but will limit the number of vpins if more nodes than vpins
+
+#define IFNODE_SYNC_VPIN(vpin, count...)
+///brief @V6 Will test if any of the pins in the NODE_SYNC_VPIN range are set
+
+#define NODE_RESET_SYNC
+///brief @V6 node sync vpins are not automatically reset
+
+#define NODE_PEERS(...)
+///brief @V6 Optional list of node hostnames
+/// hostnames enclosed in quotes
+/// NODE_PEERS("node1","node2","node3")
+/// unspecified or additional nodes will be added in the order detected by the host
+/// the benefit of providing a list is that a node which never responded will be identified
+/// NODE_SCREEN will display OFFLINE status or use <D NODE SHOW>
+
+#define NODE_OFFLINE_TIMEOUT_MS(ms)
+///brief @V6 Default 135000UL ms
+///  suggested range 45000UL to 195000UL -- OFFLINE status if hash sync report is not seen 
+
 #define SHARED_WRITE_VPINS(vpin, count)
 ///brief @V6 Marks a range of VPINS as shared, so that any node can write to them
 

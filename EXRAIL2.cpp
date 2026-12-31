@@ -354,9 +354,9 @@ RMFT2::~RMFT2() {
   else
     for (RMFT2* ring=next;;ring=ring->next)
       if (ring->next == this) {
-	ring->next=next;
-	loopTask=next;
-	break;
+  ring->next=next;
+  loopTask=next;
+  break;
       }
 }
 
@@ -1001,8 +1001,8 @@ void RMFT2::loop2() {
       if (progCounter<0) kill(F("RANDOM_FOLLOW unknown"), newroute); 
     }
     return;
-	
-	 case OPCODE_RANDOM_CALL:
+  
+   case OPCODE_RANDOM_CALL:
     // operand is number to choose from
     if (stackDepth==MAX_STACK_DEPTH) {
       kill(F("CALL stack"), stackDepth);
@@ -1256,7 +1256,18 @@ void RMFT2::loop2() {
   case OPCODE_BITMAP_XOR:
     IODevice::writeAnalogue(operand,IODevice::readAnalogue(operand) ^ getOperand(1));
     break;
-  
+
+  case OPCODE_NODE_RESET_SYNC:
+    NodeManager::resetAllSync();
+    break;
+
+  case OPCODE_IFNODE_SYNC_VPIN:
+    skipIf = !NodeManager::anySyncActive((VPIN)operand, (uint16_t)getOperand(1));
+    break;
+
+  case OPCODE_IFNODE_STATUS_VPIN:
+    skipIf = !NodeManager::anyStatusActive((VPIN)operand, (uint16_t)getOperand(1));
+    break; 
     
   default:
     if (opcode>=END_OF_VALID_OPCODES) kill(F("INVOP"),operand);

@@ -216,7 +216,7 @@ void EXNetwork::udpNodeMulticast(const char *buffer) {
 }
 
 EXNetworkClient EXNetwork::acceptWebInput() {
-  return webServer.available();
+  return EXNETWORK_ACCEPT(webServer);
 }
 
 
@@ -238,7 +238,7 @@ bool EXNetwork::processOneUdpPacket() {
 
   // Pass node traffic to NodeManager
   if ( packet->port == NODE_PORT) {
-    NodeManager::parse(packet->data);
+    NodeManager::parse(packet->data, packet->remoteIP);
     return true;
   }
  
@@ -270,7 +270,7 @@ void EXNetwork::loop() {
 
   size_t clientId; // internal id to be used in ringstream operations.
   EXNetworkClient client;
-  if (client = throttleServer.available()) {
+  if ((client = EXNETWORK_ACCEPT(throttleServer))) {
 
     // Work out the clientId for this client and recycle or create a new throttleClients entry as needed.
     // ESP32: recycling a client happens only once per client connect.

@@ -31,6 +31,13 @@
   typedef WiFiUDP EXNetworkUDP;
   typedef WiFiUDP EXNetworkUDPTx;
   #define _SHIM_ WifiESP
+  #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    #define EXNETWORK_ACCEPT(srv) ((srv).accept())
+    #define EXNETWORK_CLEAR_RX(io) ((io).clear())
+  #else
+    #define EXNETWORK_ACCEPT(srv) ((srv).available())
+    #define EXNETWORK_CLEAR_RX(io) ((io).flush())
+  #endif
   #else
   #include "EthernetInterface.h"
 #ifdef HAS_ETHERNET
@@ -40,6 +47,8 @@
   typedef EthernetUDP EXNetworkUDP;
   typedef EthernetUDP  EXNetworkUDPTx;
   #define _SHIM_ EthernetInterface
+  #define EXNETWORK_ACCEPT(srv) ((srv).available())
+  #define EXNETWORK_CLEAR_RX(io) ((io).flush())
 #endif
   #endif
 

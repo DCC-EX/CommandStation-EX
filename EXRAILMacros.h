@@ -164,6 +164,28 @@ bool IODevice::isSharedWrite(VPIN xvpin,int16_t xcount) {
    StringFormatter::alternativeScreen0=display_id2; \
   }
 
+  #undef NODE_STATUS_VPIN
+  #define NODE_STATUS_VPIN(vpin, count...) \
+    NodeManager::setStatusBaseVpin(vpin, #count[0] ? count + 0 : 0);
+
+  #undef NODE_SYNC_VPIN
+  #define NODE_SYNC_VPIN(vpin, count...) \
+    NodeManager::setSyncBaseVpin(vpin, #count[0] ? count + 0 : 0);
+
+  #undef NODE_SCREEN
+  #define NODE_SCREEN(id, row...) \
+    NodeManager::setNodeScreen(id, #row[0] ? row + 0 : 0);
+
+  #undef NODE_OFFLINE_TIMEOUT_MS
+  #define NODE_OFFLINE_TIMEOUT_MS(ms) \
+    NodeManager::setOfflineTimeout(ms);
+
+  #undef NODE_PEERS
+  #define NODE_PEERS(...) { \
+    const char * const _peers[] = { __VA_ARGS__ }; \
+    NodeManager::addConfiguredPeers(_peers, sizeof(_peers) / sizeof(_peers[0])); \
+  }
+
 bool exrailHalSetup1() {
    bool ignore_defaults=false;
    #include "myAutomation.h"
@@ -611,6 +633,14 @@ int RMFT2::onLCCLookup[RMFT2::countLCCLookup];
          
 #define NEOPIXEL_SIGNAL(sigid,redcolour,ambercolour,greencolour,description...)
 #define NODE_SHARE_SCREEN0(display_id2,count...)
+#define NODE_STATUS_VPIN(vpin, count...)
+#define NODE_SYNC_VPIN(vpin, count...)
+#define NODE_SCREEN(id, row...)
+#define NODE_OFFLINE_TIMEOUT_MS(ms)
+#define NODE_PEERS(...)
+#define NODE_RESET_SYNC OPCODE_NODE_RESET_SYNC,V(0),
+#define IFNODE_SYNC_VPIN(vpin, count...) OPCODE_IFNODE_SYNC_VPIN,V(vpin),OPCODE_PAD,V(#count[0] ? count + 0 : 0),
+#define IFNODE_STATUS_VPIN(vpin, count...) OPCODE_IFNODE_STATUS_VPIN,V(vpin),OPCODE_PAD,V(#count[0] ? count + 0 : 0),
 #define ONACTIVATE(addr,subaddr) OPCODE_ONACTIVATE,V(addr),OPCODE_PAD,V(subaddr),
 #define ONACTIVATEL(linear) OPCODE_ONACTIVATEL,V(linear),
 #define ONAMBER(signal_id) OPCODE_ONAMBER,V(signal_id),

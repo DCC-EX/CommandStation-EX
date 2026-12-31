@@ -2,6 +2,7 @@
  *  © 2021 Neil McKechnie
  *  © 2020-2021 Harald Barth
  *  © 2020-2026 Chris Harlow
+ *  © 2026 Herb Morton
  *  All rights reserved.
  *  
  *  This file is part of CommandStation-EX
@@ -116,7 +117,9 @@ void Sensor::check(){
         // if we have throttles, tell them
         CommandDistributor::broadcastSensor(id,active);
         // and tell other nodes about it anyway
-        NodeManager::castSensorChange(active?'Q':'q',id);
+        if (!acceptREMOTE) {
+          NodeManager::castSensorChange(active?'Q':'q',id);
+				}
       }
         
       if (tellNodes && !tellJMRI)
@@ -145,16 +148,40 @@ void AnalogSensor::check(){
     }
   }
 
-void Sensor::shareNodesToCS(){
-  DIAG(F("Sharing Sensors"));
-  char cmd='\0';
-  for(auto ss=firstSensor;ss;ss=ss->nextSensor) {
-    if (ss->vpin == 0 || ss->acceptREMOTE) continue; // Skip sensors not accepted for remote sharing
-    if (ss->tellJMRI) cmd=ss->active?'Q':'q';
-    else if (ss->tellNodes) cmd=ss->active?'X':'x';
-    if (cmd==0) continue;
-    NodeManager::cast(F("<%c %d>"), cmd, ss->id);
+void Sensor::shareNodesToCS(){ 
+  DIAG(F("Sharing Sensors")); 
+  for (auto s = firstSensor; s != nullptr; s = s->nextSensor) { 
+    if (s->id <= 0) continue; 
+    if (s->vpin == 0) continue; 
+    if (s->acceptREMOTE) continue; 
+    char txCmd = s->tellJMRI ? (s->active ? 'Q' : 'q') : (s->tellNodes ? (s->active ? 'X' : 'x') : 0); 
+    if (txCmd) NodeManager::cast(F("<%c %d>"), txCmd, s->id); 
+  } 
+} 
+
+uint32_t Sensor::hashOwnedStates(uint32_t hash, uint8_t ownerSlot) {
+  int lastId = 0;
+  bool isFirst = true;
+  while (true) {
+    Sensor *lowest = nullptr;
+    for (auto s = firstSensor; s != nullptr; s = s->nextSensor) {
+      if (s->id <= 0) continue;
+      if (ownerSlot == 0) {
+        if (s->acceptREMOTE || s->vpin == 0) continue;
+        if (!s->tellJMRI && !s->tellNodes) continue;
+      } else {
+        if (!s->acceptREMOTE || s->ownerSlot != ownerSlot) continue;
+      }
+      if ((isFirst || s->id > lastId) && (!lowest || s->id < lowest->id)) lowest = s;
+    }
+    if (!lowest) break;
+    lastId = lowest->id;
+    isFirst = false;
+    hash = (hash ^ (uint8_t)(lastId & 0xFF)) * 16777619UL;
+    hash = (hash ^ (uint8_t)((lastId >> 8) & 0xFF)) * 16777619UL;
+    hash = (hash ^ (uint8_t)(lowest->active ? 1 : 0)) * 16777619UL;
   }
+  return hash;
 }
 
 
@@ -212,6 +239,7 @@ Sensor::Sensor(int id, VPIN vpin, bool pullUp){
   tellEXRAIL=false;
   acceptREMOTE=false;
 
+  ownerSlot=0;
   active = 0;
   inputState = 0;
   latchDelay = minReadCount;
@@ -300,12 +328,21 @@ bool Sensor::createREMOTE_SENSOR(VPIN vpin,int count){
 
 // called by nodes manager to say a shared sensor was updated.
 // 
-void Sensor::updateRemoteSensor(VPIN id, bool activate){
-  for (auto ss=firstSensor; ss; ss=ss->nextSensor) {
-    if (ss->id==id && ss->acceptREMOTE) {
-      if (ss->vpin) IODevice::write(ss->vpin, activate,false);
-      return;
-    }
+void Sensor::updateRemoteSensor(VPIN id, bool activate) {
+  auto ss = getById(id);
+  if (ss && ss->vpin != 0 && !ss->acceptREMOTE) return;
+  if (!ss) {
+    if (NodeManager::getCurrentSenderSlot() == 0) return; // Ignore local-only status VPINs unless REMOTE_SENSOR exists
+    ss = new Sensor(id, 0, true);
+    if (!ss) return;
+  }
+  ss->acceptREMOTE = true;
+  ss->ownerSlot = NodeManager::getCurrentSenderSlot();
+  if (ss->vpin) {
+    IODevice::write(ss->vpin, activate, false);
+  } else {
+    ss->inputState = activate;
+    ss->active = activate;
   }
 }
 
@@ -314,6 +351,10 @@ void Sensor::updateRemoteSensor(VPIN id, bool activate){
 // Otherwise we create a local sensor entry with zero vpin so we can do Qid or Qidid queries
 void Sensor::updateRemoteJMRISensor(VPIN id, bool activate){
   auto ss=getById(id);
+  if (ss && ss->vpin != 0 && !ss->acceptREMOTE) {
+		ss->tellJMRI = true;
+		return;
+	}
   if (!ss) {
     ss=new Sensor(id,0,true); 
     if (!ss) return;
@@ -322,10 +363,17 @@ void Sensor::updateRemoteJMRISensor(VPIN id, bool activate){
   // force it to accept us and rebroadcast to throttles
   ss->acceptREMOTE=true;
   ss->tellJMRI=true;
-  if (ss->vpin) IODevice::write(ss->vpin, activate,false);
-  if (ss->inputState != activate) {
-    ss->inputState = activate;
-    CommandDistributor::broadcastSensor(ss->id, activate);
+  ss->ownerSlot = NodeManager::getCurrentSenderSlot();
+  if (ss->vpin) {
+		IODevice::write(ss->vpin, activate,false);
+		if (ss->inputState != activate) {
+			ss->inputState = activate;
+			CommandDistributor::broadcastSensor(ss->id, activate);
+		}
+	} else if (ss->inputState != activate) {
+		ss->inputState = activate;
+		ss->active = activate;
+		CommandDistributor::broadcastSensor(ss->id, activate);
   }
 }
 

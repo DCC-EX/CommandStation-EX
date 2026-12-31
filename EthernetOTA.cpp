@@ -243,7 +243,7 @@ void EthernetOTAClass::receiveInvitation() {
 
 void EthernetOTAClass::receiveAuthentication() {
   if (udp.remoteIP() != remoteIP) {
-    udp.flush();
+    EXNETWORK_CLEAR_RX(udp);
     DIAG(F("EthernetOTA ignored authentication from unexpected host"));
     return;
   }
@@ -400,7 +400,7 @@ void EthernetOTAClass::runUpdate() {
     char ackBuf[12];
     int ackLen = snprintf(ackBuf, sizeof(ackBuf), "%u", (unsigned)stored);
     client.write((const uint8_t *)ackBuf, ackLen);
-    client.flush();
+    EXNETWORK_CLEAR_RX(client);
   }
 
   if (Update.end() && written == static_cast<uint32_t>(updateSize)) {
