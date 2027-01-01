@@ -133,7 +133,11 @@ void DCCTimer::DCCEXanalogWriteFrequency(uint8_t pin, uint32_t f) {
 #endif
 
 static int8_t pin_to_channel[SOC_GPIO_PIN_COUNT] = { 0 };
-static int cnt_channel = LEDC_CHANNELS;
+static int pwm_ledc_channel_min = LEDC_CHANNELS;   // number which is one higher than next channel to
+                                          // allocate for DC PWM.
+static int servo_ledc_channel_max = 1;             // number of highest servo channel already allocated
+                                          // 1 is a dummy that occupies inrush throttle timer on
+                                          // channels (0,1) as first allocation should start at 2.
 
 void DCCTimer::DCCEXanalogWriteFrequencyInternal(uint8_t pin, uint32_t frequency) {
   if (pin < SOC_GPIO_PIN_COUNT) {
@@ -192,48 +196,132 @@ void DCCTimer::DCCEXanalogCopyChannel(int16_t frompin, int16_t topin) {
   DCCTimer::DCCEXledcAttachPin(topin, channel, inverted);
 }
 
-void DCCTimer::DCCEXanalogWrite(uint8_t pin, int value, bool invert) {
+static int DCCEXNextFreeTimer() {
   // This allocates channels 15, 13, 11, ....
   // so each channel gets its own timer.
+  // returns -1 on no channels available
+  int search_channel;
+  int n;
+  // 15 down to next higher number odd number of servo_ledc_channel_max
+  for (search_channel=LEDC_CHANNELS-1; search_channel > (servo_ledc_channel_max|1); search_channel -= 2) {
+    bool timerused = false;
+    for (n=0; n < SOC_GPIO_PIN_COUNT; n++) {
+      if (pin_to_channel[n] == search_channel || pin_to_channel[n] == search_channel-1) {
+	timerused = true;
+	break;
+      }
+    }
+    if (timerused)
+      continue;
+    if (n == SOC_GPIO_PIN_COUNT) // current search_channel unused
+      return search_channel;
+  }
+  return -1;
+}
+
+static int DCCEXNextFreeChannel() {
+  // This allocates channels 2, 3, ...
+  // returns -1 on no channels available
+  int search_channel;
+  int n;
+  // 2 up to pwm_ledc_channel_min-1 (upper parts used for PWM timers)
+  for (search_channel=2; search_channel < pwm_ledc_channel_min; search_channel++) {
+    bool channelused = false;
+    for (n=0; n < SOC_GPIO_PIN_COUNT; n++) {
+      if (pin_to_channel[n] == search_channel) {
+	channelused = true;
+	break;
+      }
+    }
+    if (channelused)
+      continue;
+    if (n == SOC_GPIO_PIN_COUNT) // current search_channel unused
+      return search_channel;
+  }
+  return -1;
+}
+
+static bool DCCEXAllocateServoChannel(uint8_t pin) {
+  // get new servo channel for pin. Returns true on succuess
   if (pin < SOC_GPIO_PIN_COUNT) {
     if (pin_to_channel[pin] == 0) {
-      int search_channel;
-      int n;
-      if (!cnt_channel) {
-          log_e("No more PWM channels available! All %u already used", LEDC_CHANNELS);
-          return;
-      }
-      // search for free channels top down
-      for (search_channel=LEDC_CHANNELS-1; search_channel >=cnt_channel; search_channel -= 2) {
-	bool chanused = false;
-	for (n=0; n < SOC_GPIO_PIN_COUNT; n++) {
-	  if (pin_to_channel[n] == search_channel) { // current search_channel used
-	    chanused = true;
-	    break;
-	  }
-	}
-	if (chanused)
-	  continue;
-	if (n == SOC_GPIO_PIN_COUNT) // current search_channel unused
-	  break;
-      }
-      if (search_channel >= cnt_channel) {
+      int search_channel = DCCEXNextFreeChannel();
+      if (search_channel > 0) {
 	pin_to_channel[pin] = search_channel;
-	DIAG(F("Pin %d assigned to search channel %d"), pin, search_channel);
-      } else {
-	pin_to_channel[pin] = --cnt_channel; // This sets 15, 13, ...
-	DIAG(F("Pin %d assigned to new channel %d"), pin, cnt_channel);
-	--cnt_channel;                       // Now we are at 14, 12, ...
+	if (search_channel > servo_ledc_channel_max)
+	  servo_ledc_channel_max = search_channel;
+	ledcSetup(pin_to_channel[pin], 50 /*frequency*/, 16 /*resolution*/);
+	return true; // found new
       }
-      ledcSetup(pin_to_channel[pin], 1000, 8);
-      DCCEXledcAttachPin(pin, pin_to_channel[pin], invert);
-    } else {
-      // This else is only here so we can enable diag
-      // Pin should be already attached to channel
-      // DIAG(F("Pin %d assigned to old channel %d"), pin, pin_to_channel[pin]);
+      DIAG(F("Warning: Could not allocate Servo channel for pin %d"), pin);
+      return false;  // did not find new
     }
+    return true; // have existing
+  }
+  return false;  // did ask for wrong pin
+}
+
+static bool DCCEXAllocatePWMChannel(uint8_t pin, bool invert) {
+  // get new DC PWM channel for pin. Returns true on succuess
+  if (pin < SOC_GPIO_PIN_COUNT) {
+    if (pin_to_channel[pin] == 0) {
+      int search_channel = DCCEXNextFreeTimer();
+      if (search_channel > 0) {
+	pin_to_channel[pin] = search_channel;
+	if (search_channel < pwm_ledc_channel_min)
+	  pwm_ledc_channel_min = search_channel -1;
+	ledcSetup(pin_to_channel[pin], 1000, 8);
+	DCCTimer::DCCEXledcAttachPin(pin, pin_to_channel[pin], invert);
+	return true; // found new
+      }
+      DIAG(F("Warning: Could not allocate PWM channel for pin %d"), pin);
+      return false;  // did not find new
+    }
+    return true; // continue on existing
+  }
+  return false;  // asked for wrong pin
+}
+
+
+void DCCTimer::DCCEXanalogWrite(uint8_t pin, int value, bool invert) {
+  // allocates channel if necessary
+  if (pin < SOC_GPIO_PIN_COUNT) {
+    /*
+    DIAG(F("Request write pin %d"), pin);
+    if (pin_to_channel[pin] == 0) {
+      DIAG(F("FreeTimer=%d FreeChannel=%d"), DCCEXNextFreeTimer(), DCCEXNextFreeChannel());
+    }
+    if (pin == 12) DCCEXAllocateServoChannel(17);
+    if (pin == 2) DCCEXAllocateServoChannel(39);
+    */
+    if (DCCEXAllocatePWMChannel(pin, invert) == false) {
+      return;
+    }
+    /*
+    for (int8_t n=0; n < SOC_GPIO_PIN_COUNT; n++) {
+      if (pin_to_channel[n] != 0)
+	DIAG(F("Pin %d chan %d"), n, pin_to_channel[n]);
+    }
+    */
     ledcWrite(pin_to_channel[pin], value);
   }
+}
+
+bool DCCTimer::DCCEXanalogServoWrite(uint8_t pin, int value) {
+  // allocates channel if necessary
+  if (pin < SOC_GPIO_PIN_COUNT) {
+    if (DCCEXAllocateServoChannel(pin) == false) {
+      return false;
+    }
+    /*
+    for (int8_t n=0; n < SOC_GPIO_PIN_COUNT; n++) {
+      if (pin_to_channel[n] != 0)
+	DIAG(F("Pin %d chan %d"), n, pin_to_channel[n]);
+    }
+    */
+    ledcWrite(pin_to_channel[pin], value);
+  }
+  return true;
 }
 
 void DCCTimer::DCCEXInrushControlOn(uint8_t pin, int duty, bool inverted) {
