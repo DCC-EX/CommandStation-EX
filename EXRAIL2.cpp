@@ -427,6 +427,7 @@ RMFT2::RMFT2(int progCtr, int16_t _loco, bool _invert) {
     next=loopTask->next;
     loopTask->next=this;
   }
+  if (diag) DIAG(F("New taskId=%d pc=%d loco=%d"), taskId, progCounter, loco);
 }
 
 
@@ -1616,7 +1617,7 @@ void RMFT2::startNonRecursiveTask(const FSH* reason, int16_t id,int pc, uint16_t
   RMFT2 * task=loopTask;
   while(task) {
     if (task->onEventStartPosition==pc && task->loco==loco) {
-      DIAG(F("Recursive ON%S(%d)"),reason, id);
+      DIAG(F("Warning: Recursive EXRAIL ON%S(%d) inhibited"),reason, id);
       return;
     }
     task=task->next;
@@ -1625,6 +1626,7 @@ void RMFT2::startNonRecursiveTask(const FSH* reason, int16_t id,int pc, uint16_t
   
   task=new RMFT2(pc,loco);  // new task starts at this instruction
   task->onEventStartPosition=pc; // flag for recursion detector
+  if (diag) DIAG(F("from startNonRecursive pc=%d"), pc);
 }
 
 void RMFT2::printMessage2(const FSH * msg) {
