@@ -26,7 +26,7 @@
 #include "ESPmDNS.h"
 #include "esp_wifi.h"
 #include "WifiESP32.h"
-#include "EthernetOTA.h"
+#include "EXNetworkESP32.h"
 #include "DIAG.h"
 #include "EXNetworkPreferences.h"
 #include "EXNetworkUdp.h"
@@ -202,7 +202,6 @@ void WifiESP::teardown() {
   mdns_service_remove_all();
   mdns_free();
   // stop WiFi
-  EthernetOTA.end();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
   wifiUp = false;
@@ -232,11 +231,13 @@ bool WifiESP::setup() {
 
 void WifiESP::setupMDNS() {
   char wifiHost[40];
-  snprintf(wifiHost, sizeof(wifiHost), "%s", EXNetworkPreferences::getHostName());
+  if (exNetworkUsingEthernet && exNetworkWifiBothActive) {
+    snprintf(wifiHost, sizeof(wifiHost), "%s-t", EXNetworkPreferences::getHostName());
+  } else {
+    snprintf(wifiHost, sizeof(wifiHost), "%s", EXNetworkPreferences::getHostName());
+  }
   if (!MDNS.begin(wifiHost)) {
     DIAG(F("Wifi setup failed to start mDNS"));
-  } else {
-    EthernetOTA.begin<WifiESP>();
   }
 }
 
@@ -310,7 +311,11 @@ static void setStaProtocolsBestEffort() {
 
 bool WifiESP::ConnectSTA(const char * SSid, const char * password) {
   char wifiHost[40];
-  snprintf(wifiHost, sizeof(wifiHost), "%s", EXNetworkPreferences::getHostName());
+  if (exNetworkUsingEthernet && exNetworkWifiBothActive) {
+    snprintf(wifiHost, sizeof(wifiHost), "%s-t", EXNetworkPreferences::getHostName());
+  } else {
+    snprintf(wifiHost, sizeof(wifiHost), "%s", EXNetworkPreferences::getHostName());
+  }
   WiFi.setHostname(wifiHost);
   WiFi.mode(WIFI_STA);
   // Optimize Wi-Fi for multicast send performance!!
@@ -415,9 +420,11 @@ bool WifiESP::ConnectAP(const char * SSid, const char * password,  byte channel)
   const bool hiddenAP = EXNetworkPreferences::getHiddenAP();
   
   if (WiFi.softAP(SSid,password, channel, hiddenAP, 8)) {
-    char apHost[40];
-    snprintf(apHost, sizeof(apHost), "%s", EXNetworkPreferences::getHostName());
-    WiFi.softAPsetHostname(apHost);
+		if (exNetworkUsingEthernet && exNetworkWifiBothActive) {
+			char apHost[40];
+			snprintf(apHost, sizeof(apHost), "%s-t", EXNetworkPreferences::getHostName());
+			WiFi.softAPsetHostname(apHost);
+		}
     DIAG(F("Wifi in AP mode"));
     LCD(5, F("WIFI: %s"), SSid);
     if (password_secret) LCD(6,F("")); 	
@@ -432,19 +439,18 @@ bool WifiESP::ConnectAP(const char * SSid, const char * password,  byte channel)
 
 void WifiESP::loop() {
   if (wifiUp) {
-    EthernetOTA.loop();
-    auto wlStatus=WiFi.status();
+		auto wlStatus=WiFi.status();
 
-  if (!APmode && wlStatus != WL_CONNECTED) { // in STA mode but not connected any more
-      // kick it again THIS IS CRAZY BECAUSE THE DELAYS WILL CAUSE ISSUES
-      if (wlStatus <= 6) {
-        DIAG(F("Wifi aborted with error %s. Kicking Wifi!"), wlerror[wlStatus]);
-        esp_wifi_start();
-        esp_wifi_connect();
-        for (uint8_t tries=40; WiFi.status() != WL_CONNECTED && tries; tries--) {
-          Serial.print('.');
-          delay(500);
-        }
+		if (!APmode && !exNetworkUsingEthernet && wlStatus != WL_CONNECTED) { // in STA mode but not connected any more
+			// kick it again THIS IS CRAZY BECAUSE THE DELAYS WILL CAUSE ISSUES
+			if (wlStatus <= 6) {
+				DIAG(F("Wifi aborted with error %s. Kicking Wifi!"), wlerror[wlStatus]);
+				esp_wifi_start();
+				esp_wifi_connect();
+				for (uint8_t tries=40; WiFi.status() != WL_CONNECTED && tries; tries--) {
+					Serial.print('.');
+					delay(500);
+				}
       }
     }
   }

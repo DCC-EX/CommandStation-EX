@@ -1,7 +1,10 @@
 /*
- *  © 2026 Chris Harlow with help from AI
+ *  © 2026 Chris Harlow (with Github copilot)
+ *  © 2026 Mathew Winters (with Github copilot)
+ *  © 2026 Herb Morton
+ *
  *  All rights reserved.
- *  
+ *
  *  This file is part of CommandStation-EX
  *
  *  This is free software: you can redistribute it and/or modify
@@ -17,7 +20,9 @@
  *  You should have received a copy of the GNU General Public License
  *  along with CommandStation.  If not, see <https://www.gnu.org/licenses/>.
  */
+
 #include "EXNetwork.h"
+
 #ifdef HAS_EXNETWORK
 #include "DIAG.h"
 #include "CommandDistributor.h"
@@ -28,6 +33,9 @@
 #include "Websockets.h"
 #include "EXNetworkPreferences.h"
 
+#ifndef NODE_GROUP
+#define NODE_GROUP 254
+#endif
 #ifndef IP_PORT
 #define IP_PORT 2560
 #endif
@@ -36,19 +44,23 @@
 EXNetworkServer webServer(80);
 EXNetworkServer throttleServer(IP_PORT);
 
-
-// udp throtttle traffic 
-EXNetworkUDPTx udpTx;
-
 constexpr uint16_t NODE_PORT = IP_PORT + 1;
 IPAddress nodeMulticastIP = {239, 255, 254, 0 /* will become EXNetworkPreferences::getNodeGroup() */};
 IPAddress throttleMulticastIP = {239, 255, 255, 0 /* will become WiFi.localIP()[3] */};
 
 constexpr uint16_t UDP_RESPONSE_MAX = 1472; // max outbound payload (Ethernet MTU 1500 - 20 IP - 8 UDP)
+
 static RingStream *outboundRing = new RingStream(10240);
 
 static std::vector<IPAddress> udpDiscoveryClients;
 static bool udpQueueReady = false;
+static bool udpImmediate = false;
+static uint32_t udpGeneration = 0;
+static bool networkLinkDown = false;
+
+static EXNetworkClient acceptNetworkClient(EXNetworkServer &server) {
+  return EXNETWORK_ACCEPT(server);
+}
 
 static void rememberUdpDiscoveryClient(const IPAddress &ip) {
   for (const auto &knownIp : udpDiscoveryClients) {
@@ -87,7 +99,7 @@ public:
     return true;
   }
   bool recycle(EXNetworkClient c) {
-    if (client == c) {
+    if (client.operator==(c)) {
       // ESP32: caller will warn about duplicate clients/recycling
       // STM32: this is normal behavior due to .available() returning clients with unread data.
       inUse = true;
@@ -108,14 +120,54 @@ private:
 };
 static std::vector<exNetworkClient> throttleClients; // A list to hold all clients.
 
+void EXNetwork::restartNetworkServices() {
+  DIAG(F("Network service recovery starting: IP %s"),
+       _SHIM_::getIPAddress().toString().c_str());
+  while (!throttleClients.empty()) {
+    const auto clientId = static_cast<byte>(throttleClients.size() - 1);
+    CommandDistributor::forget(clientId);
+    throttleClients.pop_back();
+  }
+
+  myipaddress = _SHIM_::getIPAddress();
+  throttleMulticastIP[3] = myipaddress[3];
+  udpDiscoveryClients.clear();
+  EXNetworkUdp::clear();
+  ++udpGeneration;
+
+  _SHIM_::stopUDPTx();
+  _SHIM_::stopUDPListeners();
+  const bool txStarted = _SHIM_::startUDPTx();
+  const bool throttleStarted = _SHIM_::startUDPListener(throttleMulticastIP, IP_PORT);
+  const bool nodeStarted = _SHIM_::startUDPListener(nodeMulticastIP, NODE_PORT);
+  DIAG(F("Network socket recovery results: tx %d, throttle multicast %d, node multicast %d"),
+       txStarted, throttleStarted, nodeStarted);
+
+  _SHIM_::networkRestored();
+#if defined(ETHERNET_CS_PIN)
+#ifdef ARDUINO_ARCH_ESP32
+  if (exNetworkUsingEthernet && EthernetInterface::serversNeedRestart()) {
+#else
+  if (EthernetInterface::serversNeedRestart()) {
+#endif
+    _SHIM_::startServers(throttleServer, webServer);
+  }
+#endif
+  DIAG(F("Network service recovery complete: IP %s"),
+       _SHIM_::getIPAddress().toString().c_str());
+}
+
 IPAddress EXNetwork::myipaddress = { 0 , 0 , 0 , 0 };
 
 void EXNetwork::setup() {
   udpQueueReady = EXNetworkUdp::setup();
   if (!udpQueueReady) return;
   EXNetworkUdp::clear();
-  _SHIM_::stopUDPListeners();
-  udpTx.stop();
+  networkLinkDown = false;
+  #ifdef ARDUINO_ARCH_STM32
+    _SHIM_::stopUDPTx();
+    _SHIM_::stopUDPListeners();
+  #endif
 
   if (!_SHIM_::setup()) {
     DIAG(F("Network setup failed"));
@@ -127,14 +179,11 @@ void EXNetwork::setup() {
   nodeMulticastIP[3] = EXNetworkPreferences::getNodeGroup();
 
   // Socket server for old style throttle connections.
-  throttleServer.begin();
+  _SHIM_::startServers(throttleServer, webServer);
   DIAG(F("throttleServer started on port %d"), IP_PORT);
-
-  // Web server for browser interface.
-  webServer.begin();
   DIAG(F("webServer started on port 80"));
 
-  if (!udpTx.begin(0)) {
+  if (!_SHIM_::startUDPTx()) {
     DIAG(F("udpTx failed to start"));
   }
 
@@ -161,23 +210,25 @@ void EXNetwork::setup() {
          nodeMulticastIP.toString().c_str(), NODE_PORT);
     nodeFail = true;
   }
-  
+
   NodeManager::setup(!nodeFail);
 
   _SHIM_::setupMDNS();
   _SHIM_::addService("http", "tcp", 80);
   _SHIM_::addServiceTxt("http", "tcp", "path", "/");
 
-  #ifdef MOTOR_SHIELD_TYPE
-    // throttle services only apply if motor shield defined 
-    _SHIM_::addService("withrottle", "tcp", IP_PORT);
-    _SHIM_::addService("dcc-ex", "tcp", IP_PORT);
-    _SHIM_::addService("dcc-ex", "udp", IP_PORT);
+#ifdef MOTOR_SHIELD_TYPE
+  // throttle services only apply if motor shield defined
+  _SHIM_::addService("withrottle", "tcp", IP_PORT);
+  _SHIM_::addService("dcc-ex", "tcp", IP_PORT);
+  _SHIM_::addService("dcc-ex", "udp", IP_PORT);
 
-    _SHIM_::addServiceTxt("dcc-ex", "udp", "multicast", "true");
-    _SHIM_::addServiceTxt("dcc-ex", "udp", "group", throttleMulticastIP.toString().c_str());
-    _SHIM_::addServiceTxt("dcc-ex", "udp", "port", String(IP_PORT).c_str());
-  #endif
+  _SHIM_::addServiceTxt("dcc-ex", "udp", "multicast", "true");
+  _SHIM_::addServiceTxt("dcc-ex", "udp", "group", throttleMulticastIP.toString().c_str());
+  _SHIM_::addServiceTxt("dcc-ex", "udp", "port", String(IP_PORT).c_str());
+#endif
+
+  _SHIM_::startNetworkServices();
 }
 
 bool EXNetwork::isUp() { return _SHIM_::isUp(); }
@@ -216,9 +267,19 @@ void EXNetwork::udpNodeMulticast(const char *buffer) {
 }
 
 EXNetworkClient EXNetwork::acceptWebInput() {
-  return EXNETWORK_ACCEPT(webServer);
+  if (! isUp()) return EXNetworkClient();
+#if defined(ETHERNET_CS_PIN)
+#ifdef ARDUINO_ARCH_ESP32
+   if (exNetworkUsingEthernet && EthernetInterface::needsWebServerRestart()) {
+#else
+  if (EthernetInterface::needsWebServerRestart()) {
+#endif
+    DIAG(F("Restarting W5500 webServer listener on port 80"));
+    webServer.begin();
+  }
+#endif
+  return acceptNetworkClient(webServer);
 }
-
 
 
 // called once per loop to process one pending UDP input or output packet.
@@ -227,50 +288,74 @@ bool EXNetwork::processOneUdpPacket() {
   if (!packet) return false;
 
   if (!packet->incoming) {
-      udpTx.beginPacket(packet->remoteIP, packet->port) && udpTx.write(packet->data, packet->length) && udpTx.endPacket();
-     if (Diag::NODE && packet->port==NODE_PORT)
-         DIAG(F("Node out: %s"), packet->data);
-     return true;
+    if (Diag::WIFI || Diag::ETHERNET)
+      DIAG(F("UDP out to %s:%d: %e"), packet->remoteIP.toString().c_str(),
+           packet->port, reinterpret_cast<char *>(packet->data));
+    if (!transmitUDP(packet->remoteIP, packet->port, packet->data, packet->length)) {
+      DIAG(F("UDP send failed to %s:%d"), packet->remoteIP.toString().c_str(), packet->port);
+    } else if (Diag::NODE && packet->port == NODE_PORT) {
+      DIAG(F("Node out: %s"), packet->data);
+    }
+    return true;
   }
 
   // handle incoming packets from other devices only
   if (packet->remoteIP == myipaddress) return true;
 
+  if (Diag::WIFI || Diag::ETHERNET)
+    DIAG(F("UDP in from %s to local port %d: %e"), packet->remoteIP.toString().c_str(),
+         packet->port, reinterpret_cast<char *>(packet->data));
+
   // Pass node traffic to NodeManager
-  if ( packet->port == NODE_PORT) {
+  if (packet->port == NODE_PORT) {
     NodeManager::parse(packet->data, packet->remoteIP);
     return true;
   }
- 
+
   // detect UDP throttles that can't listen to the UDP broadcast and remember them for unicast responses
   if (packet->length >= 3 && packet->data[0] == '<' && packet->data[1] == '#' && packet->data[2] == '>') {
     rememberUdpDiscoveryClient(packet->remoteIP);
   }
- 
+
   // process command collecting results in a buffer
+  const uint32_t generation = udpGeneration;
   StringBuffer response(UDP_RESPONSE_MAX);
   DCCEXParser::parse(&response, packet->data);
-  if (response.getLength() > 0) {
-    sendUDP(packet->remoteIP, IP_PORT,
-            (const byte *)response.getString(), response.getLength());
+  if (generation == udpGeneration && response.getLength() > 0 &&
+      !sendUDP(packet->remoteIP, IP_PORT,
+               (const byte *)response.getString(), response.getLength())) {
+    DIAG(F("UDP response queue failed to %s"), packet->remoteIP.toString().c_str());
   }
   return true;
 }
 
 void EXNetwork::loop() {
-  _SHIM_::loop(); // Wi-Fi/Ethernet continuous support.
+  _SHIM_::loop();
+  if (_SHIM_::takeLinkLost()) {
+    networkLinkDown = true;
+    EXNetworkUdp::clear();
+    ++udpGeneration;
+    DIAG(F("Network link down confirmed; emergency-stopping all locos"));
+    DCC::estopAll();
+    _SHIM_::stopUDPListeners();
+  }
+  if (_SHIM_::takeLinkRestored()) {
+    restartNetworkServices();
+    networkLinkDown = false;
+  }
+  if (networkLinkDown) return;
   if (!isUp()) return;
-  
+
   const unsigned long dropped = EXNetworkUdp::takeDroppedCount();
   if (dropped) DIAG(F("UDP queue dropped %L packets"), dropped);
-  
+
   // Track new socket clients. 
   // STM32: .available() returns any client with data waiting.
-  // ESP32: .available() returns only new clients.
+  // ESP32: .accept() returns only new clients.
 
   size_t clientId; // internal id to be used in ringstream operations.
   EXNetworkClient client;
-  if ((client = EXNETWORK_ACCEPT(throttleServer))) {
+  if ((client = acceptNetworkClient(throttleServer))) {
 
     // Work out the clientId for this client and recycle or create a new throttleClients entry as needed.
     // ESP32: recycling a client happens only once per client connect.
@@ -279,9 +364,11 @@ void EXNetwork::loop() {
     for (clientId = 0; clientId < throttleClients.size(); clientId++) {
       if (throttleClients[clientId].recycle(client)) {
         #ifdef ARDUINO_ARCH_ESP32
-        // ESP32: recycling a client that has already been accepted.
-        DIAG(F("Recycle client %d %s:%d"), clientId,
-             client.remoteIP().toString().c_str(), client.remotePort());
+          if (!exNetworkUsingEthernet) {
+          // ESP32: recycling a client that has already been accepted.
+            DIAG(F("Recycle client %d %s:%d"), clientId,
+					       client.remoteIP().toString().c_str(), client.remotePort());
+					}
         #endif
         //STM32: recycling a client happens every incoming packet.
         break;
@@ -354,41 +441,50 @@ void EXNetwork::loop() {
       DIAG(F("Non existent client %d has message: %s"), clientId, buffer + wsHeaderLen);
     }
   }
+
+  _SHIM_::loopNetworkServices();
 }
 
 void EXNetwork::teardown() {
   if (udpQueueReady) {
     EXNetworkUdp::clear();
+    ++udpGeneration;
   }
-
-  // Stop all locos.
+  // Stop all locos. This broadcasts speed 1 (estop) and sets all reminders to speed 1.
+  //udpImmediate = true;
+  //DCC::setThrottle(0, 1, 1);
+  //udpImmediate = false;
+  // Stop locos safely without forcing synchronous SPI transmissions during network shutdown
   DCC::estopAll();
-
-  _SHIM_::stopUDPListeners();
-  udpTx.stop();
-
+  if (isUp()) {
+    _SHIM_::stopUDPListeners();
+    _SHIM_::stopUDPTx();
+    NodeManager::setup(false);
+  }
   if (udpQueueReady) EXNetworkUdp::clear();
   udpDiscoveryClients.clear();
 
   // Terminate all client connections.
   while (!throttleClients.empty()) {
-  	
     // pop_back() invokes the destructor, which stops the underlying TCP connection.
     throttleClients.back().close();
     throttleClients.pop_back();
   }
+  while (outboundRing->read() >= 0) {}
 
-  #if !defined(ETHERNET_CS_PIN)
-  webServer.end();
-  throttleServer.end();
-  #endif
+  _SHIM_::stopServers(throttleServer, webServer);
+  _SHIM_::stopNetworkServices();
 
   _SHIM_::teardown();
 }
 
 bool EXNetwork::sendUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len) {
   if (!isUp() || !udpQueueReady) return false;
+  if (udpImmediate) return transmitUDP(ip, port, data, len);
   return EXNetworkUdp::addPacket(false, ip, port, data, len);
 }
 
+bool EXNetwork::transmitUDP(const IPAddress &ip, uint16_t port, const uint8_t *data, size_t len) {
+  return _SHIM_::transmitUDP(ip, port, data, len);
+}
 #endif

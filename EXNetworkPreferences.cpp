@@ -29,9 +29,9 @@
 #include "StringFormatter.h"
 #include "NVSTable.h"
 #include "EXNetwork.h"
-//#if defined(ARDUINO_ARCH_ESP32)
-//#include "EXNetworkESP32.h"
-//#endif
+#if defined(ARDUINO_ARCH_ESP32)
+#include "EXNetworkESP32.h"
+#endif
 #include "version.h"
 #include "GITHUB_SHA.h"
 #include "DCC.h"
@@ -217,7 +217,7 @@ void EXNetworkPreferences::dump(Print* stream) {
       F("<* C ETHERNET %S%S *>\n"), 
         ethEnabled?F("ON"):F("OFF"),
         NVSTable::getNVS(SystemPreferences::throttleNode,true)?F(""):F(" [NODE]"));
-#ifdef HAS_ETHERNET
+#ifdef HAS_ETHERNET_HW
   if (ethEnabled) {
     if (EthernetInterface::isUp()) {
       StringFormatter::send(stream,
