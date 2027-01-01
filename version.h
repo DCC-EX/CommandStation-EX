@@ -3,7 +3,9 @@
 
 #include "StringFormatter.h"
 
-#define VERSION "5.6.7"
+#define VERSION "5.6.8"
+// 5.6.8  - More diag for EXRAIL
+//          Bugfix: I2CManager_STM32 cleanup 
 // 5.6.7  - Bugfix: Corrected neopixel signal stop blinking
 //        - Bugfix: Corrected ONBUTTON not preventing recursion
 // 5.6.6  - BugFix: Mega: RailCom cutout was broken after overload or DC
